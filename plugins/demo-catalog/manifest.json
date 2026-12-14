@@ -1,0 +1,14 @@
+{
+  "id": "com.mytv.demodb",
+  "name": "演示片库",
+  "version": "0.1.0",
+  "apiVersion": "1",
+  "type": "content",
+  "description": "内置静态片库，用于影视页 P3 联调（不访问网络）",
+  "capabilities": ["recommend", "search", "detail", "episodes", "play"],
+  "entry": "main.js",
+  "permissions": {
+    "network": [],
+    "cache": true
+  }
+}

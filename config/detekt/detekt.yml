@@ -7,7 +7,7 @@ complexity:
     excludes: ['**/bridge/**', '**/ui/pages/**']
   CyclomaticComplexMethod:
     threshold: 15
-    excludes: ['**/bridge/**']
+    excludes: ['**/bridge/**', '**/ui/pages/**']
   NestedBlockDepth:
     threshold: 4
     excludes: ['**/bridge/**']

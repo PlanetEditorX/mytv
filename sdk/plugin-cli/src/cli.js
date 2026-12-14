@@ -226,6 +226,12 @@ async function commandTest(args) {
     } catch {
         console.log("提示：未找到 fixtures/mock.json，使用空 fixture");
     }
+    let customArgs = {};
+    try {
+        customArgs = await readJson(path.join(dir, "fixtures", "args.json"));
+    } catch {
+        // 可选：fixtures/args.json 覆盖默认调用参数
+    }
 
     const logs = [];
     const ctx = createMockContext({ fixtures, logs });
@@ -246,7 +252,7 @@ async function commandTest(args) {
             continue;
         }
         try {
-            const result = await fn(ctx, { ...DEFAULT_ARGS[capability] });
+            const result = await fn(ctx, { ...DEFAULT_ARGS[capability], ...(customArgs[capability] || {}) });
             const problem = RESULT_CHECKS[capability] ? RESULT_CHECKS[capability](result) : null;
             if (problem) {
                 console.error(`  FAIL ${capability}: ${problem}`);

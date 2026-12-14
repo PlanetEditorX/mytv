@@ -4,16 +4,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,38 +32,62 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import com.mytv.core.plugins.InstalledPlugin
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.ui.uiNode
 import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvFocus
 import com.mytv.ui.theme.MyTvRadius
 import com.mytv.ui.theme.MyTvSpacing
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.concurrent.thread
 
-private const val RESULT_PREVIEW_CHARS = 200
-
-private data class PluginAction(
-    val fn: String,
-    val label: String,
-    val argsJson: String,
+private data class VodItem(
+    val id: String,
+    val title: String,
+    val year: Int?,
+    val summary: String?,
 )
 
-private val DEMO_ACTIONS =
-    listOf(
-        PluginAction("recommend", "推荐", """{"type":"movie","page":1}"""),
-        PluginAction("search", "搜索「测试」", """{"keyword":"测试","page":1}"""),
-        PluginAction("detail", "详情 id=1", """{"id":"1"}"""),
-        PluginAction("play", "播放 id=1 第1集", """{"id":"1","episode":1}"""),
-    )
+private val json = Json { ignoreUnknownKeys = true }
+
+private const val GRID_WEIGHT = 1.4f
+private const val GRID_COLUMNS = 3
 
 @Composable
 fun VodPage() {
     val revision = PluginHost.revision
-    val plugins = remember(revision) { PluginHost.list().filter { it.enabled } }
-    var selectedId by remember { mutableStateOf<String?>(null) }
-    var resultText by remember { mutableStateOf("选择插件后执行左侧动作，结果会显示在这里") }
-    var running by remember { mutableStateOf(false) }
+    val enabledPlugins = remember(revision) { PluginHost.list().filter { it.enabled } }
+    val plugin = enabledPlugins.firstOrNull { it.id.contains("demodb") } ?: enabledPlugins.firstOrNull()
+
+    var items by remember { mutableStateOf<List<VodItem>>(emptyList()) }
+    var selected by remember { mutableStateOf<VodItem?>(null) }
+    var episodes by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var playUrl by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf("加载中…") }
+
+    LaunchedEffect(plugin?.id) {
+        val id = plugin?.id
+        if (id == null) {
+            status = "没有已启用的内容插件"
+            return@LaunchedEffect
+        }
+        status = "加载推荐…"
+        thread(name = "vod-recommend") {
+            val text =
+                runCatching { PluginHost.runPlugin(id, "recommend", """{"type":"all","page":1}""") }
+                    .getOrElse {
+                        status = "推荐失败：${it.message}"
+                        return@thread
+                    }
+            items = parseItems(text)
+            status = if (items.isEmpty()) "没有内容" else "共 ${items.size} 部"
+        }
+    }
 
     val rootModifier =
         Modifier
@@ -66,105 +95,133 @@ fun VodPage() {
             .semantics { contentDescription = "page.vod" }
             .uiNode(id = "page.vod", role = "PAGE", text = { "影视" }, focusable = false)
 
-    Column(
-        modifier = rootModifier,
-        verticalArrangement = Arrangement.spacedBy(MyTvSpacing.md),
-    ) {
+    Column(modifier = rootModifier, verticalArrangement = Arrangement.spacedBy(MyTvSpacing.md)) {
         Text(
-            text = "影视（插件）",
+            text = "影视",
             style = MaterialTheme.typography.displaySmall,
             color = MyTvColors.onSurface,
         )
         Text(
-            text = "已启用 ${plugins.size} 个内容插件 · 当前为插件调试台，正式影视 UI 在 P3",
+            text = "插件：${plugin?.name ?: "无"} · $status",
             style = MaterialTheme.typography.labelMedium,
             color = MyTvColors.onSurfaceMuted,
         )
 
-        if (plugins.isEmpty()) {
-            Text(
-                text = "没有已启用的插件，请到「插件」页启用或安装",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MyTvColors.warning,
-                modifier = Modifier.padding(top = MyTvSpacing.lg),
-            )
-            return@Column
-        }
-
         Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.xl)) {
-            Column(
-                modifier = Modifier.width(360.dp),
-                verticalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+            val gridModifier = Modifier.weight(GRID_WEIGHT).fillMaxSize()
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(GRID_COLUMNS),
+                modifier = gridModifier,
+                horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(MyTvSpacing.md),
             ) {
-                plugins.forEach { plugin ->
-                    PluginChoice(
-                        plugin = plugin,
-                        selected = plugin.id == selectedId,
-                        onSelect = { selectedId = plugin.id },
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.width(360.dp),
-                verticalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
-            ) {
-                DEMO_ACTIONS.forEach { action ->
-                    ActionButton(
-                        action = action,
-                        enabled = selectedId != null && !running,
-                        onClick = {
-                            val id = selectedId ?: return@ActionButton
-                            running = true
-                            resultText = "调用 ${action.fn} …"
-                            thread(name = "plugin-call") {
+                items(items, key = { it.id }) { item ->
+                    PosterCard(
+                        item = item,
+                        selected = item.id == selected?.id,
+                        onSelect = {
+                            selected = item
+                            playUrl = null
+                            episodes = emptyList()
+                            val pluginId = plugin?.id ?: return@PosterCard
+                            thread(name = "vod-episodes") {
                                 val text =
-                                    runCatching { PluginHost.runPlugin(id, action.fn, action.argsJson) }
-                                        .fold(
-                                            onSuccess = { it },
-                                            onFailure = { "ERROR: ${it.message}" },
-                                        )
-                                resultText = text
-                                running = false
+                                    runCatching {
+                                        PluginHost.runPlugin(pluginId, "episodes", """{"id":"${item.id}"}""")
+                                    }.getOrNull()
+                                episodes = parseEpisodes(text)
                             }
                         },
                     )
                 }
             }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "结果",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MyTvColors.primary,
-                )
-                Text(
-                    text = resultText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MyTvColors.onSurfaceMuted,
-                    modifier =
-                        Modifier
-                            .padding(top = MyTvSpacing.sm)
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(MyTvRadius.md))
-                            .background(MyTvColors.surface)
-                            .padding(MyTvSpacing.md)
-                            .verticalScroll(rememberScrollState())
-                            .uiNode(
-                                id = "vod.result",
+            val detailModifier = Modifier.weight(1f)
+            Column(modifier = detailModifier, verticalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
+                val current = selected
+                if (current == null) {
+                    Text(
+                        text = "选择左侧作品查看详情",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MyTvColors.onSurfaceMuted,
+                    )
+                } else {
+                    Text(
+                        text = current.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MyTvColors.onSurface,
+                        modifier =
+                            Modifier.uiNode(
+                                id = "vod.detail",
                                 role = "TEXT",
-                                text = { resultText.take(RESULT_PREVIEW_CHARS) },
+                                text = { current.title },
                                 focusable = false,
                             ),
-                )
+                    )
+                    Text(
+                        text = listOfNotNull(current.year?.let { "$it 年" }).joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MyTvColors.onSurfaceMuted,
+                    )
+                    Text(
+                        text = current.summary ?: "暂无简介",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MyTvColors.onSurfaceMuted,
+                    )
+                    if (episodes.isNotEmpty()) {
+                        Text(
+                            text = "选集",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MyTvColors.primary,
+                            modifier = Modifier.padding(top = MyTvSpacing.sm),
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
+                            items(episodes) { index ->
+                                EpisodeChip(
+                                    index = index,
+                                    onClick = {
+                                        val pluginId = plugin?.id ?: return@EpisodeChip
+                                        thread(name = "vod-play") {
+                                            val raw =
+                                                runCatching {
+                                                    PluginHost.runPlugin(
+                                                        pluginId,
+                                                        "play",
+                                                        """{"id":"${current.id}","episode":$index}""",
+                                                    )
+                                                }.getOrNull()
+                                            playUrl = raw?.let { parsePlayUrl(it) }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    if (playUrl != null) {
+                        Text(
+                            text = "播放地址：$playUrl",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MyTvColors.success,
+                            modifier =
+                                Modifier
+                                    .padding(top = MyTvSpacing.md)
+                                    .uiNode(
+                                        id = "vod.playResult",
+                                        role = "TEXT",
+                                        text = { playUrl },
+                                        focusable = false,
+                                    ),
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PluginChoice(
-    plugin: InstalledPlugin,
+private fun PosterCard(
+    item: VodItem,
     selected: Boolean,
     onSelect: () -> Unit,
 ) {
@@ -178,31 +235,30 @@ private fun PluginChoice(
         }
     val modifier =
         Modifier
-            .fillMaxWidth()
+            .height(180.dp)
             .clip(shape)
             .background(if (selected) MyTvColors.surfaceElevated else MyTvColors.surface)
             .then(ring)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onSelect)
-            .padding(horizontal = MyTvSpacing.lg, vertical = MyTvSpacing.md)
-            .uiNode(id = "vod.plugin.${plugin.id}", role = "LIST_ITEM", text = { plugin.name }, focused = focused)
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+            .padding(MyTvSpacing.md)
+            .uiNode(id = "vod.item.${item.id}", role = "LIST_ITEM", text = { item.title }, focused = focused)
+    Box(modifier = modifier, contentAlignment = Alignment.BottomStart) {
         Text(
-            text = plugin.name,
+            text = item.title,
             style = MaterialTheme.typography.titleMedium,
-            color = if (selected || focused) MyTvColors.onSurface else MyTvColors.onSurfaceMuted,
+            color = MyTvColors.onSurface,
         )
     }
 }
 
 @Composable
-private fun ActionButton(
-    action: PluginAction,
-    enabled: Boolean,
+private fun EpisodeChip(
+    index: Int,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(MyTvRadius.md)
+    val shape = RoundedCornerShape(MyTvRadius.sm)
     val ring =
         if (focused) {
             Modifier.border(MyTvFocus.ringWidth, MyTvColors.focusRing, shape)
@@ -211,23 +267,47 @@ private fun ActionButton(
         }
     val modifier =
         Modifier
-            .fillMaxWidth()
+            .width(88.dp)
             .clip(shape)
             .background(MyTvColors.surface)
             .then(ring)
             .onFocusChanged { focused = it.isFocused }
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = MyTvSpacing.lg, vertical = MyTvSpacing.md)
-            .uiNode(
-                id = "vod.action.${action.fn}",
-                role = "BUTTON",
-                text = { action.label },
-                focused = focused,
-            )
+            .clickable(onClick = onClick)
+            .padding(vertical = MyTvSpacing.sm)
+            .uiNode(id = "vod.episode.$index", role = "BUTTON", text = { "第 $index 集" }, focused = focused)
     Text(
-        text = action.label,
-        style = MaterialTheme.typography.titleMedium,
-        color = if (enabled) MyTvColors.onSurface else MyTvColors.onSurfaceMuted,
+        text = "第 $index 集",
+        style = MaterialTheme.typography.labelMedium,
+        color = MyTvColors.onSurface,
         modifier = modifier,
     )
+}
+
+private fun parseItems(raw: String): List<VodItem> {
+    val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return emptyList()
+    val array = obj["items"] as? JsonArray ?: return emptyList()
+    return array.mapNotNull { element ->
+        val item = element as? JsonObject ?: return@mapNotNull null
+        val id = item["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+        VodItem(
+            id = id,
+            title = item["title"]?.jsonPrimitive?.contentOrNull ?: id,
+            year = item["year"]?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
+            summary = item["summary"]?.jsonPrimitive?.contentOrNull,
+        )
+    }
+}
+
+private fun parseEpisodes(raw: String?): List<Int> {
+    if (raw == null) {
+        return emptyList()
+    }
+    val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return emptyList()
+    val array = obj["episodes"] as? JsonArray ?: return emptyList()
+    return array.mapNotNull { (it as? JsonObject)?.get("index")?.jsonPrimitive?.contentOrNull?.toIntOrNull() }
+}
+
+private fun parsePlayUrl(raw: String): String? {
+    val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
+    return obj["url"]?.jsonPrimitive?.contentOrNull
 }

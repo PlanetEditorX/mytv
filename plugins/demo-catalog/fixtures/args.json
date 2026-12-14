@@ -1,0 +1,6 @@
+{
+  "detail": { "id": "m1" },
+  "episodes": { "id": "s1" },
+  "play": { "id": "m1", "episode": 1 },
+  "search": { "keyword": "山间", "page": 1 }
+}
