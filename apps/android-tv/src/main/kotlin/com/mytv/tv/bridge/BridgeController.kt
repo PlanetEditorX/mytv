@@ -86,6 +86,9 @@ class BridgeController(
             val limit = query["limit"]?.toIntOrNull() ?: 200
             return BridgeResponse.json(eventsJson(since, limit))
         }
+        if (method == "GET" && path == "/v1/diagnostics/bundle") {
+            return BridgeResponse.binary("application/zip", diagnosticsBundle())
+        }
         if (method == "POST" && path == "/v1/actions") {
             return handleAction(body, readonly)
         }
@@ -374,11 +377,78 @@ class BridgeController(
 
     private fun encode(event: EventDto): String = ProtocolJson.strict.encodeToString(EventDto.serializer(), event)
 
+    private fun diagnosticsBundle(): ByteArray {
+        val events = session.events(0, MAX_BUNDLE_EVENTS)
+        val files = linkedMapOf<String, ByteArray>()
+        files["state.json"] = stateJson().toByteArray(Charsets.UTF_8)
+        files["ui-tree.json"] = uiTreeJson().toByteArray(Charsets.UTF_8)
+        files["events.jsonl"] = events.joinToString("\n") { encode(it) }.toByteArray(Charsets.UTF_8)
+        files["timeline.json"] = timelineJson(events).toByteArray(Charsets.UTF_8)
+        files["config.redacted.json"] = configJson().toByteArray(Charsets.UTF_8)
+        files["network.json"] = NETWORK_JSON.toByteArray(Charsets.UTF_8)
+
+        val entries = files.entries.joinToString(",") { DiagnosticsBundle.fileEntry(it.key, it.value) }
+        val manifest = manifestJson(entries)
+        val all = LinkedHashMap<String, ByteArray>()
+        all["manifest.json"] = manifest.toByteArray(Charsets.UTF_8)
+        all.putAll(files)
+        return DiagnosticsBundle.zip(all)
+    }
+
+    private fun manifestJson(entries: String): String {
+        val packageInfo = activity.packageManager.getPackageInfo(activity.packageName, 0)
+        val metrics = activity.resources.displayMetrics
+        val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
+        val version = BridgeJson.str(packageInfo.versionName)
+        return buildString {
+            append("{\"ts\":${System.currentTimeMillis()}")
+            append(",\"app\":{\"version\":$version,\"buildType\":\"debug\",\"buildId\":\"dev\"}")
+            append(",\"device\":{\"model\":${BridgeJson.str(Build.MODEL)}")
+            append(",\"sdkInt\":${Build.VERSION.SDK_INT},\"abi\":${BridgeJson.str(abi)}")
+            append(",\"screen\":{\"w\":${metrics.widthPixels},\"h\":${metrics.heightPixels}")
+            append(",\"densityDpi\":${metrics.densityDpi}}")
+            append(",\"locale\":${BridgeJson.str(Locale.getDefault().toString())}}")
+            append(",\"files\":[$entries]}")
+        }
+    }
+
+    private fun timelineJson(events: List<EventDto>): String {
+        val lines =
+            events.filter { it.event.startsWith("live.") }.map { event ->
+                buildString {
+                    append("{\"ts\":${event.ts},\"event\":${BridgeJson.str(event.event)}")
+                    append(",\"channelId\":${BridgeJson.str(event.channelId)}")
+                    append(",\"lineId\":${BridgeJson.str(event.lineId)}")
+                    append(",\"cause\":${BridgeJson.str(event.cause)}")
+                    append(",\"errorCode\":${BridgeJson.str(event.errorCode)}}")
+                }
+            }
+        return lines.joinToString(prefix = "[", postfix = "]", separator = ",")
+    }
+
+    private fun configJson(): String {
+        val channels = session.state.channels
+        val samples =
+            channels.take(MAX_CONFIG_SAMPLES).joinToString(",") { channel ->
+                val id = BridgeJson.str(channel.id)
+                val name = BridgeJson.str(channel.name)
+                """{"id":$id,"name":$name,"lines":${channel.lineCount}}"""
+            }
+        return buildString {
+            append("{\"playlist\":{\"source\":\"assets/demo.m3u\",\"channels\":${channels.size}}")
+            append(",\"channels\":[$samples]")
+            append(",\"redaction\":\"url 仅保留 scheme+host+path；不含 token/配对码\"}")
+        }
+    }
+
     companion object {
         private const val TAG = "MYTV_BRIDGE"
         private const val KEY_CODE = "pairCode"
         private const val KEY_TOKEN = "token"
         private const val CHANNEL_PREFIX = "channel."
+        private const val MAX_BUNDLE_EVENTS = 500
+        private const val MAX_CONFIG_SAMPLES = 20
+        private const val NETWORK_JSON = "{\"online\":true,\"type\":\"unknown\",\"probes\":[]}"
     }
 }
 

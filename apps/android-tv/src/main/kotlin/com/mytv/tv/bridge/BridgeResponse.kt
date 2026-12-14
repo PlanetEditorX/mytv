@@ -4,9 +4,15 @@ data class BridgeResponse(
     val status: Int,
     val contentType: String,
     val body: String,
+    val bytes: ByteArray? = null,
 ) {
     companion object {
         fun json(body: String): BridgeResponse = BridgeResponse(200, "application/json; charset=utf-8", body)
+
+        fun binary(
+            contentType: String,
+            bytes: ByteArray,
+        ): BridgeResponse = BridgeResponse(200, contentType, "", bytes)
 
         fun error(
             status: Int,

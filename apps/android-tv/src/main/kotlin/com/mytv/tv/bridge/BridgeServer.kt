@@ -121,7 +121,7 @@ class BridgeServer(
         socket: Socket,
         response: BridgeResponse,
     ) {
-        val payload = response.body.toByteArray(Charsets.UTF_8)
+        val payload = response.bytes ?: response.body.toByteArray(Charsets.UTF_8)
         val header =
             buildString {
                 append("HTTP/1.1 ${response.status} ${statusText(response.status)}\r\n")
