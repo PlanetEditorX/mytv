@@ -17,6 +17,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(project(":core:model"))
+            implementation(project(":core:protocol"))
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
