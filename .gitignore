@@ -14,8 +14,10 @@ captures/
 .DS_Store
 node_modules/
 dist/
+.git-msg.txt
 
 *.jks
 *.keystore
 signing.properties
-.git-msg.txt
+plugin-signing*.pem
+*.tvp

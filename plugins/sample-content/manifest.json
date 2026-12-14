@@ -1,0 +1,14 @@
+{
+  "id": "com.mytv.sample",
+  "name": "示例内容源",
+  "version": "0.1.0",
+  "apiVersion": "1",
+  "type": "content",
+  "description": "用于本地联调与 CLI 验证的示例插件，数据全部来自 fixtures",
+  "capabilities": ["search", "detail", "episodes", "play", "recommend"],
+  "entry": "main.js",
+  "permissions": {
+    "network": ["example.com"],
+    "cache": true
+  }
+}

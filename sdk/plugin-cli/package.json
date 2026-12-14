@@ -1,0 +1,19 @@
+{
+  "name": "@mytv/plugin-cli",
+  "version": "0.1.0",
+  "description": "mytv 内容插件脚手架、本地测试与打包签名工具",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "mytv-plugin": "bin/mytv-plugin.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1"
+  }
+}

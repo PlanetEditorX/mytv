@@ -1,0 +1,45 @@
+{
+  "http": {
+    "https://example.com/api/search?q=%E6%B5%8B%E8%AF%95&p=1": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "list": [
+          { "id": 1, "name": "测试影片", "cover": "https://example.com/c/1.jpg", "year": 2024 },
+          { "id": 2, "name": "测试剧集", "cover": "https://example.com/c/2.jpg", "year": 2023 }
+        ],
+        "hasMore": true
+      }
+    },
+    "https://example.com/api/detail?id=1": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "id": 1,
+        "name": "测试影片",
+        "cover": "https://example.com/c/1.jpg",
+        "year": 2024,
+        "summary": "示例简介"
+      }
+    },
+    "https://example.com/api/episodes?id=1": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "list": [
+          { "index": 1, "name": "第1集", "url": "https://example.com/play/1/1.m3u8" },
+          { "index": 2, "name": "第2集", "url": "https://example.com/play/1/2.m3u8" }
+        ]
+      }
+    },
+    "https://example.com/api/recommend?type=movie&p=1": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "list": [{ "id": 3, "name": "推荐影片", "cover": "https://example.com/c/3.jpg", "year": 2022 }],
+        "hasMore": false
+      }
+    }
+  },
+  "cache": {}
+}

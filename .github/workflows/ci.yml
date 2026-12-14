@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,3 +25,26 @@ jobs:
           name: test-reports
           path: "**/build/reports/tests/**"
           retention-days: 7
+
+  plugin-cli:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/plugin-cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: sdk/plugin-cli/package-lock.json
+      - run: npm ci
+      - name: Test sample plugin
+        run: node bin/mytv-plugin.js test ../../plugins/sample-content
+      - name: Pack sample plugin
+        run: |
+          node bin/mytv-plugin.js keygen --out "$RUNNER_TEMP/keys"
+          node bin/mytv-plugin.js pack ../../plugins/sample-content \
+            --key "$RUNNER_TEMP/keys/plugin-signing.pem" \
+            --pub "$RUNNER_TEMP/keys/plugin-signing.pub.pem" \
+            --out "$RUNNER_TEMP/dist"

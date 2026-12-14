@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://mytv.dev/schema/plugin-permissions-v1.json",
+  "title": "PluginPermissions",
+  "description": "插件权限声明。未声明即不可用；网络由核心代理，域名白名单必填",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "network": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(\\*|(\\*\\.)?[a-zA-Z0-9-]+(\\.[a-zA-Z0-9-]+)+)$",
+        "description": "允许访问的域名，支持 *.example.com 通配子域；* 仅限开发调试"
+      }
+    },
+    "cache": {
+      "type": "boolean",
+      "description": "是否允许使用 ctx.cache（本地键值缓存，容量受核心限制）"
+    }
+  }
+}
