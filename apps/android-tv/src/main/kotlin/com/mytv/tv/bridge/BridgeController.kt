@@ -15,12 +15,15 @@ import com.mytv.core.protocol.ProtocolJson
 import com.mytv.feature.live.LiveSession
 import com.mytv.tv.epg.EpgHost
 import com.mytv.tv.live.LiveController
+import com.mytv.tv.plugin.HttpHostBridge
 import com.mytv.tv.plugin.PluginHost
+import com.mytv.tv.plugin.PluginRuntime
 import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.ui.UiRegistry
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.io.File
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -147,6 +150,13 @@ class BridgeController(
             "setEpg" -> doSetEpg(args, startedAt)
             "resetEpg" -> doResetEpg(startedAt)
             "evalJs" -> doEvalJs(args)
+            "runPlugin" -> doRunPlugin(args, startedAt)
+            "dumpPluginJs" -> doDumpPluginJs(args)
+            "evalJsProbe" -> {
+                val result = com.mytv.tv.plugin.JsBridgeProbe.run()
+                val escaped = BridgeJson.escape(result)
+                BridgeResponse.json("""{"ok":true,"result":"$escaped"}""")
+            }
             "pause" -> {
                 onMain { controller.pause() }
                 actionOk(startedAt, true)
@@ -291,6 +301,61 @@ class BridgeController(
                 )
             }
             is PluginInstallResult.Failure -> actionError(startedAt, result.code, result.message)
+        }
+    }
+
+    /** 调试：返回 ESM 降级后的 JS 片段，用于定位解析错误。 */
+    private fun doDumpPluginJs(args: JsonObject?): BridgeResponse {
+        val id = args.arg("id") ?: return BridgeResponse.error(400, "E_BAD_REQUEST", "missing args.id")
+        val dir = PluginHost.latestDir(id)
+        if (dir == null) {
+            return BridgeResponse.error(404, "E_PLUGIN_FAILED", "plugin not installed: $id")
+        }
+        val mainJs = File(dir, "main.js")
+        if (!mainJs.isFile) {
+            return BridgeResponse.error(404, "E_PLUGIN_FAILED", "main.js missing")
+        }
+        val transformed = PluginRuntime(HttpHostBridge(emptyList())).downgradeEsm(mainJs.readText())
+        val head = transformed.take(400)
+        return BridgeResponse.json("""{"ok":true,"head":"${BridgeJson.escape(head)}"}""")
+    }
+
+    /** 调用已安装插件函数：{"id":"...","fn":"search","args":{...}} → 插件 JSON 结果。 */
+    private fun doRunPlugin(
+        args: JsonObject?,
+        startedAt: Long,
+    ): BridgeResponse {
+        val id = args.arg("id")
+        val fn = args.arg("fn")
+        if (id == null || fn == null) {
+            return actionError(startedAt, "E_BAD_REQUEST", "missing args.id or args.fn")
+        }
+        val dir = PluginHost.latestDir(id)
+        if (dir == null) {
+            return actionError(startedAt, "E_PLUGIN_FAILED", "plugin not installed: $id")
+        }
+        val mainJs = File(dir, "main.js")
+        if (!mainJs.isFile) {
+            return actionError(startedAt, "E_PLUGIN_FAILED", "main.js missing")
+        }
+        val argsJson = args?.get("args")?.toString() ?: "{}"
+        val runtime =
+            PluginRuntime(
+                HttpHostBridge(
+                    allowedDomains = PluginHost.allowedDomains(id),
+                    onLog = { level, message -> Log.i(TAG, "plugin[$id][$level] $message") },
+                ),
+            )
+        return try {
+            runtime.load(mainJs.readText())
+            val result = runtime.call(fn, argsJson)
+            val took = System.currentTimeMillis() - startedAt
+            Log.i(TAG, "plugin[$id].$fn ok in ${took}ms")
+            BridgeResponse.json("""{"ok":true,"tookMs":$took,"result":$result}""")
+        } catch (error: Exception) {
+            actionError(startedAt, "E_PLUGIN_FAILED", error.message ?: "plugin call failed")
+        } finally {
+            runtime.close()
         }
     }
 

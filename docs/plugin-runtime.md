@@ -1,96 +1,88 @@
-# 插件运行时（P2-4 设计稿）
+# 插件运行时（P2-4）
 
 目标：把已安装插件的 `main.js` 跑起来，让 `search/detail/episodes/play/recommend` 可被核心调用，
 并且**单个插件崩/卡不影响主功能**。
 
-## 已确认的事实（来自 AAR 反编译）
+## QuickJS 公开 API（反编译 AAR 确认）
 
-`app.cash.quickjs:quickjs-android:0.9.2` 的公开 API 只有 6 个方法：
+`app.cash.quickjs:quickjs-android:0.9.2` 只有 6 个方法：
 
 ```java
 static QuickJs create();
-Object evaluate(String code);              // 源码直接执行
-Object evaluate(String code, String file); // 带文件名（便于报错行号）
-<T> void set(String name, Class<T> type, T value);  // 把宿主对象注入 JS 全局
+Object evaluate(String code);
+Object evaluate(String code, String file);
+<T> void set(String name, Class<T> type, T value);
 <T> T get(String name, Class<T> type);
-byte[] compile(String code, String file);  // 预编译字节码
-Object execute(byte[] bytecode);
+byte[] compile(String code, String file);
+Object execute(byte[]);
 void close();
 ```
 
-含义：
-- **没有显式的 JSFunction/回调类型**，宿主能力注入只能走 `set(name, Class, instance)`（按接口反射桥接）。
-- **没有事件循环**，`evaluate` 是同步阻塞的 → Promise 不会自己跑完。
-- **没有中断钩子** → 死循环会卡住调用线程。
+没有 JSFunction 类型、没有事件循环、没有中断钩子。
 
-## 设计决策
+## 三条硬约束（真机踩出来的）
 
-### 1. ctx 桥接：同步 API + JS 侧 await 兼容
+1. **`set()` 只支持 String / Int / Boolean**
+   - 返回 `Long` → `Unsupported Java type long`
+   - 返回自定义对象 → `Unsupported Java type com.mytv...`
+   - ⇒ 宿主接口一律 String 进 / String 出，复杂结构用 JSON 字符串。
 
-插件 `api.d.ts` 写的是 `await ctx.http.get(url)`。QuickJS 里 `await` 一个**非 thenable 值**是合法的
-（立即 resolve），所以 P2 先实现**同步阻塞版 ctx**：
+2. **`QuickJs` 实例有线程亲和性**
+   - A 线程 `create()`、B 线程 `evaluate()` → `QuickJsException: stack overflow`（报错极具误导性）
+   - ⇒ create / load / call / close 全部放在同一个单线程 executor。
 
-```js
-// 宿主注入：ctxHttpGet(urlJson) -> responseJson（同步）
-const res = await ctx.http.get(url);   // await 同步值，行为等价
-const data = await res.json();
-```
+3. **同步 ctx 必须同时去掉 `async` 与 `await`**
+   - 只删 `async` → `await outside async`（报 `expecting ';'`）
+   - 只删 `await` 保留 `async` → 拿到 Promise，无法序列化
+   - ⇒ 降级时两者一并处理；插件的 `Promise.all` 需要 P3 的真异步方案。
 
-- 优点：不需要 Promise 泵，P2 能最快跑通真实插件。
-- 代价：一次插件调用期间阻塞一个后台线程；必须放在专用线程池，不能在主线程。
-- 后续（P3）：改成真异步（Promise 泵 + 宿主回调队列），插件代码不用改。
+## 实现
 
-### 2. 隔离与超时
-
-- **每个插件一个 `QuickJs` 实例**，一个专用单线程 executor。
-- 调用超时：`Future.get(timeout)`；超时后 `close()` 该实例并标记插件 `FAILED`（QuickJS 无法中断，只能弃实例）。
-- 连续失败 N 次 → 自动停用（写 meta `enabled=false`）。
-- 结果统一走 JSON 字符串跨边界（`JSON.stringify` / `JSON.parse`）。
-
-### 3. 加载流程
+`PluginRuntime`（app 模块）：
 
 ```
-install 目录 main.js
-  → executor 内：QuickJs.create()
-  → set("__host", HostBridge::class.java, bridge)     // http/log/cache/now
-  → evaluate(bootstrapJs)                              // 把 __host 包装成 ctx 对象
-  → evaluate(mainJs)                                   // 插件模块（ESM 需降级：见下）
-  → 调用 window 上挂的函数：search/detail/...
+QuickJs.create()  ── set("__host", PluginHostBridge::class.java, bridge)
+                  ── evaluate(BOOTSTRAP)          # 用 __host 组装出同步 ctx
+                  ── evaluate(downgradeEsm(main.js))
+call(fn, argsJson) ── JSON.stringify(globalThis.fn(ctx, args))
 ```
 
-**ESM 问题**：QuickJS 无模块加载器。方案：加载前用简单文本处理把
-`export async function name(` → `globalThis.name = async function name(`，
-`export function` 同理；P3 再换成真正的打包（plugin-cli 用 esbuild 打成单文件 IIFE）。
+- `PluginHostBridge`：`httpGet(url, headersJson) -> JSON`、`log(level,msg)`、`cacheGet/cacheSet`、`nowMs`、`domainAllowed`
+- 域名白名单来自 manifest 的 `permissions.network`；未命中直接抛错
+- 调用超时 3s：`Future.get` 超时后 `close()` 并标记实例失效
+- `ESM 降级`：`export async function search(` → `globalThis.search = function search(`，并消除 `await `
 
-### 4. 失败语义
+## 实测结果（2026-12-14，真机 192.168.1.11）
 
-| 情况 | 行为 | 事件 |
-|---|---|---|
-| JS 抛错 | 本次调用失败，返回 `E_PLUGIN_FAILED` | `plugin.invoke.fail` |
-| 超时 | 弃实例，重载插件 | `plugin.invoke.fail` (cause=timeout) |
-| 连续 3 次失败 | 自动停用插件 | `plugin.circuit.open` |
-| 网络域名不在白名单 | 拒绝请求 | `plugin.invoke.fail` (cause=network_denied) |
+| 场景 | 结果 |
+|---|---|
+| `runPlugin play` | ok，46ms，返回 `{"url":"https://example.com/play/1/2.m3u8"}` |
+| `runPlugin search` | ok，1277ms，返回 `{"items":[],"hasMore":false}`（站点非 200，插件按约定返回空） |
+| `runPlugin episodes/recommend` | FAIL：`unexpected token '<'`（站点 404 返回 HTML，插件直接 `res.json()`） |
 
-### 5. 与 AI Bridge 的关系
+最后一条不是桥的问题：JS 里确实发起了 HTTP、拿到 HTML、自己解析失败。
 
-新增动作（P2-4 实现）：
+## 接口
 
 ```json
+POST /v1/actions
 {"action":"runPlugin","args":{"id":"com.mytv.sample","fn":"search","args":{"keyword":"测试","page":1}}}
+→ {"ok":true,"tookMs":1277,"result":{"items":[],"hasMore":false}}
 ```
 
-返回插件 JSON 结果，便于 AI 直接验证插件行为。
+调试用 `dumpPluginJs {"id":"..."}` 可返回 ESM 降级后的 JS 片段，定位语法错误。
 
-## 实施顺序（下一轮）
+## 当前边界
 
-1. `HostBridge`（同步 http/log/cache/now）+ 域名白名单校验。
-2. `QuickJsPluginRuntime`（加载/降级 ESM/调用/超时/close）。
-3. `runPlugin` 动作 + 真机跑通 `plugins/sample-content`（fixtures mock 掉 http）。
-4. 事件接入 `plugin.invoke.*`。
-5. 通过后再考虑 Promise 泵与多文件打包。
+- 调用是**同步**的：一次调用占一个后台线程，超时 3s 弃实例。
+- 无 Promise 泵、无 `setTimeout`、无事件循环。
+- `ctx.cache` 是进程内 Map，未落盘。
+- 未发插件事件（`plugin.invoke.*`），日志只到 logcat `MYTV_BRIDGE`。
+- 多文件插件不支持（P3 用 esbuild 打包成单文件）。
 
-## 风险
+## 下一步
 
-- `set(name, Class, instance)` 的反射桥接细节未实测（AAR 无文档），第一步就要验证：
-  在 JS 里调用注入对象的返回类型（String/Long/Map）是否自动转换。
-- QuickJS `evaluate` 的字符串承载大 JSON（如 1MB 列表）时注意内存与拷贝开销。
+1. `plugin.invoke.*` 事件接入监控面板与诊断包
+2. Promise 泵 + 真异步 ctx（`ctx.http` 返回 thenable，宿主推任务）
+3. 插件结果接入影视页（search → 列表 → detail → play）
+4. 超时/内存指标进 state，供 AI 判断哪个插件在拖慢

@@ -159,6 +159,28 @@ class PluginInstaller(
         }
     }
 
+    /** 最新版本目录（含 main.js 与 manifest.json）。 */
+    fun latestDir(id: String): File? {
+        val versions = File(root, id).listFiles()?.filter { it.isDirectory } ?: return null
+        return versions.maxByOrNull { it.lastModified() }
+    }
+
+    /** manifest 里声明的网络白名单。 */
+    fun allowedDomains(id: String): List<String> {
+        val dir = latestDir(id) ?: return emptyList()
+        val manifest = File(dir, MANIFEST)
+        if (!manifest.isFile) {
+            return emptyList()
+        }
+        val obj = runCatching { json.parseToJsonElement(manifest.readText()) as JsonObject }.getOrNull()
+        if (obj == null) {
+            return emptyList()
+        }
+        val permissions = obj["permissions"] as? JsonObject ?: return emptyList()
+        val network = permissions["network"] as? kotlinx.serialization.json.JsonArray ?: return emptyList()
+        return network.mapNotNull { it.jsonPrimitive.content }
+    }
+
     fun uninstall(id: String) {
         File(root, id).deleteRecursively()
     }

@@ -43,6 +43,10 @@ object PluginHost {
         revision += 1
     }
 
+    fun latestDir(id: String): java.io.File? = installer?.latestDir(id)
+
+    fun allowedDomains(id: String): List<String> = installer?.allowedDomains(id) ?: emptyList()
+
     fun uninstall(id: String) {
         installer?.uninstall(id)
         revision += 1
