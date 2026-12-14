@@ -34,6 +34,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.ui.uiNode
+import com.mytv.tv.vod.VodController
 import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvFocus
 import com.mytv.ui.theme.MyTvRadius
@@ -55,11 +56,13 @@ private data class VodItem(
 
 private val json = Json { ignoreUnknownKeys = true }
 
+private const val MS_PER_SECOND = 1_000L
+private const val SECONDS_PER_MINUTE = 60L
 private const val GRID_WEIGHT = 1.4f
 private const val GRID_COLUMNS = 3
 
 @Composable
-fun VodPage() {
+fun VodPage(controller: VodController) {
     val revision = PluginHost.revision
     val enabledPlugins = remember(revision) { PluginHost.list().filter { it.enabled } }
     val plugin = enabledPlugins.firstOrNull { it.id.contains("demodb") } ?: enabledPlugins.firstOrNull()
@@ -106,6 +109,21 @@ fun VodPage() {
             style = MaterialTheme.typography.labelMedium,
             color = MyTvColors.onSurfaceMuted,
         )
+        val playback = controller.state
+        if (playback.url != null) {
+            Text(
+                text = playbackLine(playback),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (playback.error == null) MyTvColors.success else MyTvColors.error,
+                modifier =
+                    Modifier.uiNode(
+                        id = "vod.playback",
+                        role = "TEXT",
+                        text = { playback.title },
+                        focusable = false,
+                    ),
+            )
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.xl)) {
             val gridModifier = Modifier.weight(GRID_WEIGHT).fillMaxSize()
@@ -190,7 +208,15 @@ fun VodPage() {
                                                         """{"id":"${current.id}","episode":$index}""",
                                                     )
                                                 }.getOrNull()
-                                            playUrl = raw?.let { parsePlayUrl(it) }
+                                            val url = raw?.let { parsePlayUrl(it) }
+                                            playUrl = url
+                                            if (url != null) {
+                                                val title = current.title
+                                                val key = "vod::"
+                                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                    controller.play(url, title, key)
+                                                }
+                                            }
                                         }
                                     },
                                 )
@@ -281,6 +307,23 @@ private fun EpisodeChip(
         color = MyTvColors.onSurface,
         modifier = modifier,
     )
+}
+
+private fun playbackLine(state: com.mytv.tv.vod.VodPlaybackState): String {
+    val position = formatMs(state.positionMs)
+    val duration = formatMs(state.durationMs)
+    val resume = if (state.resumeFromMs > 0) "（从 " + formatMs(state.resumeFromMs) + " 续播）" else ""
+    return "播放中：${state.title}  $position / $duration$resume"
+}
+
+private fun formatMs(ms: Long): String {
+    if (ms <= 0) {
+        return "--:--"
+    }
+    val totalSeconds = ms / MS_PER_SECOND
+    val minutes = totalSeconds / SECONDS_PER_MINUTE
+    val seconds = totalSeconds % SECONDS_PER_MINUTE
+    return "$minutes:" + seconds.toString().padStart(2, '0')
 }
 
 private fun parseItems(raw: String): List<VodItem> {

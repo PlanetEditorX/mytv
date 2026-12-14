@@ -17,6 +17,7 @@ import com.mytv.tv.live.LiveController
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.ui.AppShell
+import com.mytv.tv.vod.VodController
 import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvTheme
 import kotlin.concurrent.thread
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var session: LiveSession
     private lateinit var player: ExoLivePlayer
     private lateinit var controller: LiveController
+    private lateinit var vodController: VodController
     private lateinit var sourceRepository: SourceRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,8 +43,16 @@ class MainActivity : ComponentActivity() {
         PluginHost.init(this, log)
         EpgHost.init(this)
 
-        player = ExoLivePlayer(this) { facts -> controller.onPlayerFacts(facts) }
+        player =
+            ExoLivePlayer(this) { facts ->
+                if (vodController.isActive()) {
+                    vodController.onFacts(facts)
+                } else {
+                    controller.onPlayerFacts(facts)
+                }
+            }
         controller = LiveController(session, player)
+        vodController = VodController(this, player)
 
         bridge = BridgeController(this, session, controller, sourceRepository)
         bridge.start()
@@ -52,6 +62,7 @@ class MainActivity : ComponentActivity() {
                 AppShell(
                     session = session,
                     controller = controller,
+                    vodController = vodController,
                     bridge = bridge,
                     sourceDescription = sourceRepository.describeSource(),
                     modifier = Modifier.fillMaxSize().background(MyTvColors.background),

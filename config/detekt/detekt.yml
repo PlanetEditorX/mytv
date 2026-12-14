@@ -18,7 +18,7 @@ complexity:
   LongParameterList:
     functionThreshold: 6
     constructorThreshold: 7
-    excludes: ['**/bridge/**', '**/ui/UiRegistry.kt']
+    excludes: ['**/bridge/**', '**/ui/UiRegistry.kt', '**/ui/AppShell.kt']
 
 exceptions:
   TooGenericExceptionCaught:

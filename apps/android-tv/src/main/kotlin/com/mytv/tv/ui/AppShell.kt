@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +23,7 @@ import com.mytv.tv.ui.pages.LivePage
 import com.mytv.tv.ui.pages.PluginsPage
 import com.mytv.tv.ui.pages.SettingsPage
 import com.mytv.tv.ui.pages.VodPage
+import com.mytv.tv.vod.VodController
 import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvLayout
 
@@ -29,6 +31,7 @@ import com.mytv.ui.theme.MyTvLayout
 fun AppShell(
     session: LiveSession,
     controller: LiveController,
+    vodController: VodController,
     bridge: BridgeController,
     sourceDescription: String,
     modifier: Modifier = Modifier,
@@ -39,6 +42,16 @@ fun AppShell(
     DisposableEffect(session) {
         session.setChangeListener { liveState = session.state }
         onDispose { session.setChangeListener(null) }
+    }
+
+    // 切页时保证只有一路播放器在跑：离开影视停 VOD，离开直播停直播。
+    LaunchedEffect(section) {
+        if (section != NavSection.VOD) {
+            vodController.stop()
+        }
+        if (section != NavSection.LIVE) {
+            controller.reset()
+        }
     }
 
     val rootModifier = modifier.fillMaxSize().background(MyTvColors.background)
@@ -52,7 +65,7 @@ fun AppShell(
         Box(modifier = contentModifier.semantics { contentDescription = "content.${section.id}" }) {
             when (section) {
                 NavSection.LIVE -> LivePage(controller = controller, state = liveState)
-                NavSection.VOD -> VodPage()
+                NavSection.VOD -> VodPage(controller = vodController)
                 NavSection.PLUGINS -> PluginsPage()
                 NavSection.SETTINGS -> SettingsPage(bridge = bridge, sourceDescription = sourceDescription)
             }

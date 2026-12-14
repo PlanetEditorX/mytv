@@ -75,6 +75,14 @@ class ExoLivePlayer(
         player?.pause()
     }
 
+    fun seekTo(positionMs: Long) {
+        player?.seekTo(positionMs)
+    }
+
+    fun durationMs(): Long = player?.duration?.takeIf { it > 0 } ?: 0L
+
+    fun currentPositionMs(): Long = player?.currentPosition ?: 0L
+
     fun resume() {
         player?.play()
     }
