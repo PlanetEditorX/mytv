@@ -7,8 +7,15 @@ complexity:
   CyclomaticComplexMethod:
     threshold: 15
 
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+
 style:
   MaxLineLength:
     maxLineLength: 120
   WildcardImport:
     active: true
+  MagicNumber:
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true
