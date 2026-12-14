@@ -42,6 +42,12 @@ enum class ActionName {
     @SerialName("waitFor")
     WAIT_FOR,
 
+    @SerialName("pause")
+    PAUSE,
+
+    @SerialName("resume")
+    RESUME,
+
     @SerialName("screenshot")
     SCREENSHOT,
 }

@@ -59,6 +59,14 @@ class LiveController(
         player.release()
     }
 
+    fun pause() {
+        player.pause()
+    }
+
+    fun resume() {
+        player.resume()
+    }
+
     private fun handle(output: SupervisorOutput) {
         when (output.decision) {
             is SupervisorDecision.Play -> {

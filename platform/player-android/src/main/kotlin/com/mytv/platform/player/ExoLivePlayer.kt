@@ -71,6 +71,14 @@ class ExoLivePlayer(
         mainHandler.post(ticker)
     }
 
+    fun pause() {
+        player?.pause()
+    }
+
+    fun resume() {
+        player?.play()
+    }
+
     fun stop() {
         release()
     }

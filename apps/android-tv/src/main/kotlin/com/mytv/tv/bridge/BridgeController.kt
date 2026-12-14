@@ -136,6 +136,14 @@ class BridgeController(
             "switchLine" -> doSwitchLine(args, startedAt)
             "tap" -> doTap(args, startedAt)
             "focus" -> doFocus(args, startedAt)
+            "pause" -> {
+                onMain { controller.pause() }
+                actionOk(startedAt, true)
+            }
+            "resume" -> {
+                onMain { controller.resume() }
+                actionOk(startedAt, true)
+            }
             "screenshot" -> actionError(startedAt, "E_ACTION_UNSUPPORTED", "screenshot disabled")
             else -> actionError(startedAt, "E_ACTION_UNSUPPORTED", "not implemented: $action")
         }
