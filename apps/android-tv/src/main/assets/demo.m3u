@@ -1,0 +1,13 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="cctv1" tvg-name="CCTV-1" group-title="央视频道",CCTV-1 综合
+http://example.com/live/cctv1.m3u8
+#EXTINF:-1 tvg-id="cctv1" tvg-name="CCTV-1" group-title="央视频道",CCTV-1 备用
+http://example.com/live/cctv1-backup.m3u8
+#EXTINF:-1 tvg-id="cctv2" tvg-name="CCTV-2" group-title="央视频道",CCTV-2 财经
+http://example.com/live/cctv2.m3u8
+#EXTINF:-1 tvg-id="hunan" tvg-name="湖南卫视" group-title="卫视频道",湖南卫视
+http://example.com/live/hunan.m3u8
+#EXTINF:-1 tvg-id="zhejiang" tvg-name="浙江卫视" group-title="卫视频道",浙江卫视
+http://example.com/live/zhejiang.m3u8
+#EXTINF:-1 tvg-id="demo" tvg-name="演示频道" group-title="其他",演示频道
+http://example.com/live/demo.m3u8

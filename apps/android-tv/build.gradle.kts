@@ -36,6 +36,8 @@ kotlin {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:playlist"))
+    implementation(project(":features:live"))
     implementation(project(":ui:theme"))
 
     implementation(libs.androidx.core.ktx)

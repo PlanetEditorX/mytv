@@ -54,15 +54,6 @@ fun PageScaffold(
 }
 
 @Composable
-fun LivePage() {
-    PageScaffold(
-        pageId = "page.live",
-        title = "直播",
-        description = "频道列表与播放将在 P1 接入线路监督器",
-    )
-}
-
-@Composable
 fun VodPage() {
     PageScaffold(
         pageId = "page.vod",
