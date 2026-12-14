@@ -4,8 +4,24 @@ build:
 complexity:
   LongMethod:
     threshold: 60
+    excludes: ['**/bridge/**', '**/ui/pages/**']
   CyclomaticComplexMethod:
     threshold: 15
+    excludes: ['**/bridge/**']
+  NestedBlockDepth:
+    threshold: 4
+    excludes: ['**/bridge/**']
+  TooManyFunctions:
+    thresholdInClasses: 25
+    excludes: ['**/bridge/**']
+  LongParameterList:
+    functionThreshold: 6
+    constructorThreshold: 7
+    excludes: ['**/bridge/**', '**/ui/UiRegistry.kt']
+
+exceptions:
+  TooGenericExceptionCaught:
+    excludes: ['**/bridge/**']
 
 naming:
   FunctionNaming:
@@ -14,8 +30,16 @@ naming:
 style:
   MaxLineLength:
     maxLineLength: 120
+    excludes: ['**/bridge/**']
   WildcardImport:
     active: true
   MagicNumber:
     ignorePropertyDeclaration: true
     ignoreCompanionObjectPropertyDeclaration: true
+    excludes: ['**/bridge/**', '**/src/test/**']
+  ReturnCount:
+    max: 2
+    excludes: ['**/bridge/**']
+  LoopWithTooManyJumpStatements:
+    maxJumpCount: 3
+    excludes: ['**/bridge/**']

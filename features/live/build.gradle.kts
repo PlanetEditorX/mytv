@@ -18,6 +18,7 @@ kotlin {
         commonMain.dependencies {
             implementation(project(":core:model"))
             implementation(project(":core:protocol"))
+            implementation(project(":core:diagnostics"))
             api(project(":core:live"))
         }
         commonTest.dependencies {

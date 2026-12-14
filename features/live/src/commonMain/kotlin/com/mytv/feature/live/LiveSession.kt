@@ -1,7 +1,9 @@
 package com.mytv.feature.live
 
+import com.mytv.core.diagnostics.DiagnosticsLog
 import com.mytv.core.live.LineSupervisor
 import com.mytv.core.live.SupervisorDecision
+import com.mytv.core.live.SupervisorEvents
 import com.mytv.core.live.SupervisorOutput
 import com.mytv.core.live.SupervisorPhase
 import com.mytv.core.model.Channel
@@ -32,13 +34,26 @@ data class LiveUiState(
  */
 class LiveSession(
     private val supervisor: LineSupervisor = LineSupervisor(),
+    private val log: DiagnosticsLog = DiagnosticsLog(),
 ) {
     private var channels: List<Channel> = emptyList()
     private var currentChannel: Channel? = null
     private var uiState: LiveUiState = LiveUiState()
+    private var changeListener: (() -> Unit)? = null
+
+    fun setChangeListener(listener: (() -> Unit)?) {
+        changeListener = listener
+    }
+
+    private fun notifyChanged() {
+        changeListener?.invoke()
+    }
 
     val state: LiveUiState
         get() = uiState
+
+    val events: (sinceSeq: Long, limit: Int) -> List<com.mytv.core.protocol.EventDto> =
+        { sinceSeq, limit -> log.recent(sinceSeq, limit) }
 
     val currentLineUrl: String?
         get() {
@@ -54,6 +69,7 @@ class LiveSession(
             LiveUiState(
                 channels = channels.map { LiveChannelSummary(it.id.value, it.name, it.group, it.lines.size) },
             )
+        notifyChanged()
     }
 
     fun selectChannel(
@@ -66,7 +82,7 @@ class LiveSession(
         }
         currentChannel = channel
         val output = supervisor.start(channel, nowMs)
-        apply(channel, output)
+        apply(channel, output, nowMs)
         return output
     }
 
@@ -80,7 +96,7 @@ class LiveSession(
             return SupervisorOutput(supervisor.phase, SupervisorDecision.None)
         }
         val output = supervisor.switchTo(target.id, nowMs)
-        apply(channel, output)
+        apply(channel, output, nowMs)
         return output
     }
 
@@ -90,20 +106,22 @@ class LiveSession(
         online: Boolean = true,
     ): SupervisorOutput {
         val output = supervisor.onFacts(facts, nowMs, online)
-        currentChannel?.let { apply(it, output) }
+        currentChannel?.let { apply(it, output, nowMs) }
         return output
     }
 
     fun onNetworkRestored(nowMs: Long): SupervisorOutput {
         val output = supervisor.onNetworkRestored(nowMs)
-        currentChannel?.let { apply(it, output) }
+        currentChannel?.let { apply(it, output, nowMs) }
         return output
     }
 
     private fun apply(
         channel: Channel,
         output: SupervisorOutput,
+        nowMs: Long,
     ) {
+        val previousPhase = uiState.phase
         val lineId = supervisor.currentLine
         val index = channel.lines.indexOfFirst { it.id == lineId }
         val attempt =
@@ -122,5 +140,14 @@ class LiveSession(
                 errorCode = output.errorCode,
                 attempt = attempt,
             )
+        SupervisorEvents.emit(
+            log = log,
+            output = output,
+            ts = nowMs,
+            channelId = channel.id.value,
+            lineId = lineId?.value,
+            previousPhase = previousPhase,
+        )
+        notifyChanged()
     }
 }

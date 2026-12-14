@@ -45,7 +45,53 @@
 |---|---|
 | 契约（OpenAPI + schema + 路由常量） | ✅ P0 |
 | 事件环形缓冲 | ✅ P0 |
-| MCP 工具壳 | ✅ P0（未配置时返回 not_implemented） |
-| HTTP 服务本体、配对、鉴权、审计 | P1 |
-| 诊断包打包与脱敏 | P1 |
-| 配方引擎 | P2 |
+| MCP 工具壳 | ✅ P0 |
+| **设备内 HTTP 服务（pair/state/ui-tree/events/actions）** | ✅ P1 已完成 |
+| 诊断包打包与脱敏 | 待做（P1） |
+| 配方引擎 | 待做（P2） |
+
+## 已跑通的 AI 闭环（实机 192.168.1.11:8686）
+
+```bash
+# 1) 配对：配对码在「设置」页显示，也可读 shared_prefs
+curl -s -X POST http://192.168.1.11:8686/v1/pair \
+  -H 'content-type: application/json' -d '{"code":"763390"}'
+# => {"token":"<32 位>","scope":"control"}
+
+# 2) 读状态
+curl -s http://192.168.1.11:8686/v1/state -H "Authorization: Bearer <token>"
+# => {"route":{"page":"live"},"supervisor":{"state":"PROBING"},
+#     "live":{"channelName":"CCTV-1","lineIndex":1,"lineTotal":2}}
+
+# 3) 读语义 UI 树（含 focused）
+curl -s http://192.168.1.11:8686/v1/ui/tree -H "Authorization: Bearer <token>"
+# => nodes: nav.live/nav.vod/.../channel.cctv1/...，focused 字段可用
+
+# 4) 控制：按键 / 按节点 id 点 / 播台
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' -d '{"action":"key","args":{"key":"DPAD_DOWN"}}'
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' -d '{"action":"tap","args":{"nodeId":"channel.hunan"}}'
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' -d '{"action":"play","args":{"channelId":"cctv1"}}'
+
+# 5) 读事件（结构化）
+curl -s "http://192.168.1.11:8686/v1/events?sinceSeq=0&limit=20" \
+  -H "Authorization: Bearer <token>"
+# => [{"seq":1,"event":"live.supervisor.transition",...},
+#     {"seq":2,"event":"live.channel.select",...}]
+```
+
+实现细节：
+
+- 监听 `0.0.0.0:8686`，仅接受私网来源（10/172.16-31/192.168/loopback），否则 403。
+- 配对成功后**轮换配对码**；token 持久化在 `shared_prefs/mytv_bridge.xml`（debug 下可用 `run-as` 读取）。
+- `key` 动作走 `decorView.dispatchKeyEvent`，2 秒超时；`tap` 命中 `channel.*` 时直接切台，其余发送 DPAD_CENTER。
+- 所有事件同时写 logcat：`adb logcat -s MYTV_EVENT`（JSON 单行，可直接喂给 AI）。
+- 未实现动作返回 `E_ACTION_UNSUPPORTED`（如 `screenshot`、`setConfig`、`installPlugin`）。
+
+## 已知限制（当前）
+
+- 播放器尚未接 Media3：`state.live.positionMs/bufferedMs` 恒为 0，监督器只能收到「无事实」状态，卡死检测要等 P1-3b。
+- `/v1/diagnostics/bundle` 未实现；`/v1/stream`（WS）未实现。
+

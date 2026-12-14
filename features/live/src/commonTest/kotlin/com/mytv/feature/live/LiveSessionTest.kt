@@ -1,5 +1,6 @@
 package com.mytv.feature.live
 
+import com.mytv.core.diagnostics.DiagnosticsLog
 import com.mytv.core.live.LineSupervisor
 import com.mytv.core.live.SupervisorConfig
 import com.mytv.core.live.SupervisorDecision
@@ -153,5 +154,65 @@ class LiveSessionTest {
         val output = session.switchLine("sd", nowMs = 2_000)
         assertEquals("sd", assertIs<SupervisorDecision.Play>(output.decision).lineId.value)
         assertEquals(2, session.state.lineIndex)
+    }
+
+    @Test
+    fun selectChannelEmitsChannelSelectEvent() {
+        val log = DiagnosticsLog(clock = { 1_000 })
+        val session = LiveSession(LineSupervisor(), log)
+        session.load(channels)
+        session.selectChannel("cctv1", nowMs = 1_000)
+
+        val events = session.events(0, 50).map { it.event }
+        assertTrue(events.contains("live.channel.select"), "events=$events")
+        assertTrue(events.contains("live.supervisor.transition"))
+    }
+
+    @Test
+    fun firstFrameEmitsFirstframeEvent() {
+        val log = DiagnosticsLog(clock = { 500 })
+        val session = LiveSession(LineSupervisor(), log)
+        session.load(channels)
+        session.selectChannel("cctv1", nowMs = 0)
+        session.onFacts(facts(positionMs = 900), nowMs = 500)
+
+        val events = session.events(0, 50).map { it.event }
+        assertTrue(events.contains("live.firstframe"), "events=$events")
+    }
+
+    @Test
+    fun stallEmitsWatchdogAndSwitchEvents() {
+        val log = DiagnosticsLog(clock = { 10_000 })
+        val session = LiveSession(LineSupervisor(watchdogConfig = WatchdogConfig(positionStallMs = 8_000)), log)
+        session.load(channels)
+        session.selectChannel("cctv1", nowMs = 0)
+        session.onFacts(facts(positionMs = 1_000), nowMs = 1_000)
+        session.onFacts(facts(positionMs = 1_000), nowMs = 10_000)
+
+        val events = session.events(0, 50).map { it.event }
+        assertTrue(events.contains("live.watchdog.trigger"), "events=$events")
+        assertTrue(events.contains("live.line.switch.begin"), "events=$events")
+        val watchdog = session.events(0, 50).first { it.event == "live.watchdog.trigger" }
+        assertEquals("position_stalled", watchdog.cause)
+    }
+
+    @Test
+    fun errorEmitsLiveErrorWithCode() {
+        val log = DiagnosticsLog(clock = { 2_000 })
+        val session =
+            LiveSession(
+                LineSupervisor(
+                    config = SupervisorConfig(blacklistThreshold = 1),
+                    watchdogConfig = WatchdogConfig(),
+                ),
+                log,
+            )
+        session.load(listOf(channel("solo", "Solo", listOf("only"))))
+        session.selectChannel("solo", nowMs = 0)
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 2_000)
+
+        val error = session.events(0, 50).firstOrNull { it.event == "live.error" }
+        assertTrue(error != null)
+        assertEquals(ErrorCodes.NO_LINE_AVAILABLE, error.errorCode)
     }
 }

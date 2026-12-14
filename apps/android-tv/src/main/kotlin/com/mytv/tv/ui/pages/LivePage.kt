@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,35 +24,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.mytv.core.live.SupervisorPhase
-import com.mytv.core.playlist.PlaylistParser
 import com.mytv.feature.live.LiveChannelSummary
 import com.mytv.feature.live.LiveSession
 import com.mytv.feature.live.LiveUiState
+import com.mytv.tv.ui.uiNode
 import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvFocus
 import com.mytv.ui.theme.MyTvRadius
 import com.mytv.ui.theme.MyTvSpacing
 
 @Composable
-fun LivePage() {
-    val context = LocalContext.current
-    val session = remember { LiveSession() }
-    var state by remember { mutableStateOf(LiveUiState()) }
-
-    LaunchedEffect(Unit) {
-        val text = context.assets.open("demo.m3u").bufferedReader().use { it.readText() }
-        session.load(PlaylistParser.parse(text))
-        state = session.state
-    }
-
-    val rootModifier = Modifier.fillMaxSize().semantics { contentDescription = "page.live" }
+fun LivePage(
+    session: LiveSession,
+    state: LiveUiState,
+) {
+    val rootModifier =
+        Modifier
+            .fillMaxSize()
+            .semantics { contentDescription = "page.live" }
+            .uiNode(id = "page.live", role = "PAGE", text = { "直播" }, focusable = false)
 
     Row(modifier = rootModifier, horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.xl)) {
         val listModifier = Modifier.width(520.dp).fillMaxSize()
@@ -74,10 +69,7 @@ fun LivePage() {
                     ChannelItem(
                         channel = channel,
                         selected = channel.id == state.selectedChannelId,
-                        onSelect = {
-                            session.selectChannel(channel.id, System.currentTimeMillis())
-                            state = session.state
-                        },
+                        onSelect = { session.selectChannel(channel.id, System.currentTimeMillis()) },
                     )
                 }
             }
@@ -119,6 +111,7 @@ private fun ChannelItem(
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onSelect)
             .semantics { contentDescription = "channel.${channel.id}" }
+            .uiNode(id = "channel.${channel.id}", role = "LIST_ITEM", text = { channel.name }, focused = focused)
             .padding(horizontal = MyTvSpacing.lg)
 
     Row(modifier = itemModifier, verticalAlignment = Alignment.CenterVertically) {
@@ -149,10 +142,18 @@ private fun PlayerStage(state: LiveUiState) {
             )
             return@Column
         }
+        val nameModifier =
+            Modifier.uiNode(
+                id = "player.channelName",
+                role = "TEXT",
+                text = { state.selectedChannelName },
+                focusable = false,
+            )
         Text(
             text = state.selectedChannelName ?: "",
             style = MaterialTheme.typography.displaySmall,
             color = MyTvColors.onSurface,
+            modifier = nameModifier,
         )
         Text(
             text = "线路 ${state.lineIndex}/${state.lineTotal} · ${state.phase.label()} · 第 ${state.attempt} 次尝试",

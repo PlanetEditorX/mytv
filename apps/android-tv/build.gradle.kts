@@ -36,6 +36,8 @@ kotlin {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:diagnostics"))
+    implementation(project(":core:protocol"))
     implementation(project(":core:playlist"))
     implementation(project(":features:live"))
     implementation(project(":ui:theme"))

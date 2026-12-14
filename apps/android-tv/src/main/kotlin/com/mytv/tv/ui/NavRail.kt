@@ -106,6 +106,7 @@ private fun NavItem(
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onSelect)
             .semantics { contentDescription = section.id }
+            .uiNode(id = section.id, role = "NAV_ITEM", text = { section.title }, focused = focused)
             .padding(horizontal = MyTvSpacing.lg)
 
     Row(

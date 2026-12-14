@@ -5,11 +5,12 @@ import com.mytv.core.protocol.EventDto
 /**
  * 事件环形缓冲：按时间窗（默认 10 分钟）与容量（默认 5000 条）双重裁剪，先到者生效。
  * 线程安全（同步块），供 AI Bridge /v1/events 与诊断包读取。
+ * 时钟由调用方注入（KMP 下不直接依赖平台时间）。
  */
 class EventRingBuffer(
     private val windowMs: Long = DEFAULT_WINDOW_MS,
     private val capacity: Int = DEFAULT_CAPACITY,
-    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val clock: () -> Long = { 0L },
 ) {
     private val events = ArrayDeque<EventDto>()
     private var lastSeq: Long = 0
@@ -34,8 +35,7 @@ class EventRingBuffer(
         sinceSeq: Long,
         limit: Int = MAX_LIMIT,
     ): List<EventDto> {
-        val now = clock()
-        trim(now)
+        trim(clock())
         return events.asSequence()
             .filter { it.seq > sinceSeq }
             .take(limit.coerceIn(1, MAX_LIMIT))
