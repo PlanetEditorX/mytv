@@ -1,0 +1,13 @@
+{
+  "name": "@mytv/ai-smoke",
+  "version": "0.1.0",
+  "description": "对设备上 AI Bridge 的端到端冒烟回归",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "smoke": "node run.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
