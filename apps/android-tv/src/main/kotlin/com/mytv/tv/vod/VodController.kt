@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.mytv.core.live.VodStallDetector
 import com.mytv.core.model.PlaybackFacts
 import com.mytv.platform.player.ExoLivePlayer
 
@@ -27,6 +28,9 @@ class VodController(
 ) {
     private val prefs = context.applicationContext.getSharedPreferences("mytv_vod", Context.MODE_PRIVATE)
     private var resumeKey: String? = null
+    private val stallDetector = VodStallDetector()
+    private var reloadAttempts = 0
+    private var lastReloadAtMs = 0L
 
     var state: VodPlaybackState by mutableStateOf(VodPlaybackState())
         private set
@@ -45,6 +49,7 @@ class VodController(
                 playing = true,
                 resumeFromMs = saved,
             )
+        stallDetector.reset(System.currentTimeMillis())
         player.play(url)
         if (saved > 0) {
             player.seekTo(saved)
@@ -66,6 +71,26 @@ class VodController(
                 error = facts.lastError,
             )
         persistProgress()
+        recoverIfStalled(facts)
+    }
+
+    /** VOD 卡死自愈：同一 URL 回到当前进度重载，带冷却与次数上限。 */
+    private fun recoverIfStalled(facts: PlaybackFacts) {
+        val now = System.currentTimeMillis()
+        val stalled = stallDetector.observe(facts.positionMs, facts.isPlaying, now)
+        if (!stalled) {
+            return
+        }
+        if (now - lastReloadAtMs < RELOAD_COOLDOWN_MS || reloadAttempts >= MAX_RELOAD_ATTEMPTS) {
+            return
+        }
+        val url = state.url ?: return
+        lastReloadAtMs = now
+        reloadAttempts += 1
+        val resumeAt = facts.positionMs
+        player.play(url)
+        player.seekTo(resumeAt)
+        stallDetector.reset(now)
     }
 
     fun togglePause() {
@@ -102,5 +127,7 @@ class VodController(
 
     companion object {
         private const val FINISH_MARGIN_MS = 5_000L
+        private const val RELOAD_COOLDOWN_MS = 30_000L
+        private const val MAX_RELOAD_ATTEMPTS = 3
     }
 }

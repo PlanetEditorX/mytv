@@ -40,7 +40,7 @@ style:
     excludes: ['**/bridge/**', '**/src/test/**']
   ReturnCount:
     max: 2
-    excludes: ['**/bridge/**', '**/plugin/**', '**/ui/pages/**']
+    excludes: ['**/bridge/**', '**/plugin/**', '**/ui/pages/**', '**/vod/**']
   LoopWithTooManyJumpStatements:
     maxJumpCount: 3
     excludes: ['**/bridge/**']

@@ -41,6 +41,7 @@ dependencies {
     implementation(project(":core:playlist"))
     implementation(project(":core:epg"))
     implementation(project(":core:plugins"))
+    implementation(project(":core:live"))
     implementation(project(":features:live"))
     implementation(project(":platform:player-android"))
     implementation(project(":ui:theme"))
