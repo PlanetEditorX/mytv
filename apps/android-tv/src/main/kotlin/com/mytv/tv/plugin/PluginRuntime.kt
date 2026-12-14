@@ -170,6 +170,7 @@ class PluginRuntime(
     private var loaded = false
 
     fun load(mainJs: String) {
+        rejectUnsupported(mainJs)
         val transformed = downgradeEsm(mainJs)
         runWithTimeout { js ->
             js.set(HOST, PluginHostBridge::class.java, host)
@@ -224,6 +225,12 @@ class PluginRuntime(
         return created
     }
 
+    /** P2 同步 ctx 不支持 Promise/定时器：加载期直接拒绝，避免静默拿到空结果。 */
+    private fun rejectUnsupported(source: String) {
+        val hit = FORBIDDEN_TOKENS.firstOrNull { token -> source.contains(token) } ?: return
+        error("plugin uses unsupported JS feature: $hit (P2 sync ctx; use ctx.http.getAll for concurrency)")
+    }
+
     fun downgradeEsm(source: String): String {
         var out = source
         out = out.replace(EXPORT_ASYNC_FN, "globalThis.$1 = function $1(")
@@ -240,6 +247,7 @@ class PluginRuntime(
         private val EXPORT_FN = Regex("export\\s+function\\s+(\\w+)\\s*\\(")
         private val EXPORT_CONST = Regex("export\\s+const\\s+(\\w+)\\s*=")
         private val AWAIT_KEYWORD = Regex("\\bawait\\s+")
+        private val FORBIDDEN_TOKENS = listOf("Promise", "setTimeout", "setInterval", "queueMicrotask")
 
         private val BOOTSTRAP =
             """

@@ -48,3 +48,23 @@ jobs:
             --key "$RUNNER_TEMP/keys/plugin-signing.pem" \
             --pub "$RUNNER_TEMP/keys/plugin-signing.pub.pem" \
             --out "$RUNNER_TEMP/dist"
+
+  plugin-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install CLI deps
+        working-directory: sdk/plugin-cli
+        run: npm ci
+      - name: Test demo catalog plugin
+        working-directory: sdk/plugin-cli
+        run: node bin/mytv-plugin.js test ../../plugins/demo-catalog
+      - name: Test sample plugin
+        working-directory: sdk/plugin-cli
+        run: node bin/mytv-plugin.js test ../../plugins/sample-content
+      - name: MCP server tests
+        working-directory: tools/ai-bridge-mcp
+        run: npm test
