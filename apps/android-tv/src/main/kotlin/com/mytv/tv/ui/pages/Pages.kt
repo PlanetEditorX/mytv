@@ -1,6 +1,8 @@
 package com.mytv.tv.ui.pages
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,10 +11,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.tv.material3.MaterialTheme
@@ -21,6 +27,7 @@ import com.mytv.tv.bridge.BridgeController
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.ui.uiNode
 import com.mytv.ui.theme.MyTvColors
+import com.mytv.ui.theme.MyTvFocus
 import com.mytv.ui.theme.MyTvRadius
 import com.mytv.ui.theme.MyTvSpacing
 
@@ -109,25 +116,48 @@ fun PluginsPage() {
             )
         } else {
             plugins.forEach { plugin ->
-                PluginRow(plugin)
+                PluginRow(
+                    plugin = plugin,
+                    onToggle = { PluginHost.setEnabled(plugin.id, !plugin.enabled) },
+                )
             }
+            Text(
+                text = "遥控器选中插件后按确定可启停；AI 可 uninstallPlugin 卸载",
+                style = MaterialTheme.typography.labelSmall,
+                color = MyTvColors.onSurfaceMuted,
+                modifier = Modifier.padding(top = MyTvSpacing.md),
+            )
         }
     }
 }
 
 @Composable
-private fun PluginRow(plugin: com.mytv.core.plugins.InstalledPlugin) {
+private fun PluginRow(
+    plugin: com.mytv.core.plugins.InstalledPlugin,
+    onToggle: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(MyTvRadius.md)
+    val ring =
+        if (focused) {
+            Modifier.border(MyTvFocus.ringWidth, MyTvColors.focusRing, shape)
+        } else {
+            Modifier
+        }
     val modifier =
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(MyTvRadius.md))
-            .background(MyTvColors.surface)
+            .clip(shape)
+            .background(if (focused) MyTvColors.surfaceElevated else MyTvColors.surface)
+            .then(ring)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onToggle)
             .padding(horizontal = MyTvSpacing.lg, vertical = MyTvSpacing.md)
             .uiNode(
                 id = "plugin.${plugin.id}",
                 role = "LIST_ITEM",
                 text = { plugin.name },
-                focusable = false,
+                focused = focused,
             )
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f)) {
@@ -143,9 +173,9 @@ private fun PluginRow(plugin: com.mytv.core.plugins.InstalledPlugin) {
             )
         }
         Text(
-            text = if (plugin.signatureValid) "已验签" else "未验签",
+            text = if (plugin.enabled) "已启用" else "已停用",
             style = MaterialTheme.typography.labelSmall,
-            color = if (plugin.signatureValid) MyTvColors.success else MyTvColors.warning,
+            color = if (plugin.enabled) MyTvColors.success else MyTvColors.onSurfaceMuted,
         )
     }
 }

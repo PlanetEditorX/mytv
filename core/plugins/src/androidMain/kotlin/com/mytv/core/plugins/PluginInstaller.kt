@@ -18,6 +18,7 @@ data class InstalledPlugin(
     val name: String,
     val version: String,
     val signatureValid: Boolean,
+    val enabled: Boolean,
     val path: String,
 )
 
@@ -130,7 +131,7 @@ class PluginInstaller(
             tempDir.copyRecursively(target, overwrite = true)
             tempDir.deleteRecursively()
         }
-        writeMeta(target, InstalledPlugin(id, name, version, signatureValid = true, path = target.path))
+        writeMeta(target, InstalledPlugin(id, name, version, signatureValid = true, enabled = true, path = target.path))
         val installed = readMeta(target)
         if (installed == null) {
             return PluginInstallResult.Failure("E_PLUGIN_FAILED", "meta write failed")
@@ -145,6 +146,10 @@ class PluginInstaller(
         val pluginDir = File(root, id)
         val versions = pluginDir.listFiles()?.filter { it.isDirectory } ?: return
         versions.forEach { versionDir ->
+            val existing = readMeta(versionDir)
+            if (existing != null) {
+                writeMeta(versionDir, existing.copy(enabled = enabled))
+            }
             val flag = File(versionDir, ".disabled")
             if (enabled) {
                 flag.delete()
@@ -225,7 +230,8 @@ class PluginInstaller(
     ) {
         val meta =
             """{"id":"${plugin.id}","name":"${plugin.name}","version":"${plugin.version}",""" +
-                """"signatureValid":${plugin.signatureValid},"path":"${plugin.path}"}"""
+                """"signatureValid":${plugin.signatureValid},"enabled":${plugin.enabled},""" +
+                """"path":"${plugin.path}"}"""
         File(dir, META).writeText(meta)
     }
 
@@ -244,6 +250,7 @@ class PluginInstaller(
             name = obj.stringOrNull("name") ?: "",
             version = obj.stringOrNull("version") ?: "",
             signatureValid = obj.stringOrNull("signatureValid")?.toBoolean() ?: false,
+            enabled = obj.stringOrNull("enabled")?.toBoolean() ?: true,
             path = dir.path,
         )
     }

@@ -40,6 +40,7 @@ object PluginHost {
         enabled: Boolean,
     ) {
         installer?.setEnabled(id, enabled)
+        revision += 1
     }
 
     fun uninstall(id: String) {
