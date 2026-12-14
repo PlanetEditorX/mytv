@@ -44,6 +44,10 @@ export function createMockContext({ fixtures, logs, now = () => Date.now() }) {
                 logs.push(`http.post ${url}`);
                 return respond(url);
             },
+            async getAll(urls) {
+                logs.push(`http.getAll x${urls.length}`);
+                return urls.map((url) => respond(url));
+            },
         },
         cache: {
             async get(key) {

@@ -1,6 +1,10 @@
 package com.mytv.tv.plugin
 
 import app.cash.quickjs.QuickJs
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -16,6 +20,9 @@ interface PluginHostBridge {
         url: String,
         headersJson: String,
     ): String
+
+    /** 批量拉取（宿主并发），返回 JSON 数组，顺序与入参一致。 */
+    fun httpGetAll(urlsJson: String): String
 
     fun log(
         level: String,
@@ -61,6 +68,34 @@ class HttpHostBridge(
         } finally {
             connection.disconnect()
         }
+    }
+
+    override fun httpGetAll(urlsJson: String): String {
+        val urls = parseUrls(urlsJson)
+        if (urls.isEmpty()) {
+            return "[]"
+        }
+        val pool = Executors.newFixedThreadPool(minOf(urls.size, MAX_PARALLEL))
+        return try {
+            val futures = urls.map { url -> pool.submit<String> { httpGet(url, "{}") } }
+            val parts = futures.map { future -> runCatching { future.get() }.getOrElse { errorResponse(it.message) } }
+            parts.joinToString(prefix = "[", postfix = "]", separator = ",")
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun parseUrls(urlsJson: String): List<String> {
+        val element = runCatching { Json.parseToJsonElement(urlsJson) }.getOrNull() as? JsonArray ?: return emptyList()
+        return element.mapNotNull { it.jsonPrimitive.contentOrNull }
+    }
+
+    private fun errorResponse(message: String?): String {
+        val escaped =
+            (message ?: "request failed")
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+        return """{"status":0,"headers":{},"body":"$escaped"}"""
     }
 
     override fun log(
@@ -110,6 +145,7 @@ class HttpHostBridge(
 
     companion object {
         private const val TIMEOUT_MS = 8_000
+        private const val MAX_PARALLEL = 4
         private const val HTTP_OK_MIN = 200
         private const val HTTP_OK_MAX = 299
         private const val USER_AGENT = "mytv-plugin/0.1"
@@ -221,6 +257,17 @@ class PluginRuntime(
                 },
                 post: function (url, body, init) {
                   return ctx.http.get(String(url), init);
+                },
+                getAll: function (urls) {
+                  var raw = __host.httpGetAll(JSON.stringify(urls));
+                  return JSON.parse(raw).map(function (res) {
+                    return {
+                      status: res.status,
+                      headers: res.headers || {},
+                      text: function () { return res.body; },
+                      json: function () { return JSON.parse(res.body); }
+                    };
+                  });
                 }
               },
               cache: {

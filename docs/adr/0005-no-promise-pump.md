@@ -44,8 +44,12 @@ v1 **不做 Promise 泵**，改为在宿主侧提供并发能力：
 - 并发能力下沉到宿主，插件拿到的是一致、可测、可观测的批量接口。
 - 如果未来确实需要 JS 事件循环：换/自建绑定（暴露 `JS_ExecutePendingJob`），协议与插件代码不变。
 
-## 待办
+## 实施状态（2026-12-15）
 
-- `HttpHostBridge.getAll`（线程池并发 + 顺序返回）
-- 加载期静态检查：拒绝 `Promise` / `setTimeout` / `setInterval`
-- 插件文档写明「await 同步值」与「并发请用 getAll」
+- [x] `HttpHostBridge.getAll`：4 路线程池并发、按入参顺序返回；单条失败返回 `status:0` 占位
+- [x] JS 侧 `ctx.http.getAll(urls)` 返回与 `get` 同形的响应数组
+- [x] plugin-cli mock 同步支持 `getAll`；`api.d.ts` 已声明
+- [ ] 加载期静态检查（拒绝 `Promise`/`setTimeout`）——待做
+- [x] 插件文档写明「await 同步值」与「并发请用 getAll」
+
+> 注：`getAll` 的构建已通过，但真机验证被设备离线阻断，待设备恢复补验。

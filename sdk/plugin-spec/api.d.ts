@@ -10,6 +10,8 @@ export interface PluginContext {
     http: {
         get(url: string, init?: HttpInit): Promise<HttpResponse>;
         post(url: string, body: string, init?: HttpInit): Promise<HttpResponse>;
+        /** 宿主并发拉取（最多 4 路），顺序与入参一致。P3 起可用。 */
+        getAll(urls: string[]): Promise<HttpResponse[]>;
     };
     /** 本地键值缓存；需 manifest.permissions.cache = true */
     cache: {
