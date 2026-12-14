@@ -42,7 +42,7 @@ export async function collectFiles(rootDir, options = {}) {
     async function walk(current, prefix) {
         const names = await readdir(current);
         for (const name of names.sort()) {
-            if (name === "node_modules" || name === ".git" || name.startsWith(".")) {
+            if (name === "node_modules" || name === "dist" || name === ".git" || name.startsWith(".")) {
                 continue;
             }
             const absolute = path.join(current, name);

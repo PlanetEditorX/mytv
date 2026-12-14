@@ -13,6 +13,7 @@ import com.mytv.feature.live.LiveSession
 import com.mytv.platform.player.ExoLivePlayer
 import com.mytv.tv.bridge.BridgeController
 import com.mytv.tv.live.LiveController
+import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.ui.AppShell
 import com.mytv.ui.theme.MyTvColors
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
         session = LiveSession(log = log)
         sourceRepository = SourceRepository(this)
         session.load(sourceRepository.loadBuiltIn())
+        PluginHost.init(this)
 
         player = ExoLivePlayer(this) { facts -> controller.onPlayerFacts(facts) }
         controller = LiveController(session, player)

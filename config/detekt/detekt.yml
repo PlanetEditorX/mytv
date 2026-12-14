@@ -21,7 +21,7 @@ complexity:
 
 exceptions:
   TooGenericExceptionCaught:
-    excludes: ['**/bridge/**']
+    excludes: ['**/bridge/**', '**/plugin/**']
 
 naming:
   FunctionNaming:

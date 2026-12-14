@@ -9,10 +9,12 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import com.mytv.core.diagnostics.AiBridgeDefaults
 import com.mytv.core.live.SupervisorPhase
+import com.mytv.core.plugins.PluginInstallResult
 import com.mytv.core.protocol.EventDto
 import com.mytv.core.protocol.ProtocolJson
 import com.mytv.feature.live.LiveSession
 import com.mytv.tv.live.LiveController
+import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.ui.UiRegistry
 import kotlinx.serialization.json.Json
@@ -140,6 +142,7 @@ class BridgeController(
             "focus" -> doFocus(args, startedAt)
             "setSource" -> doSetSource(args, startedAt)
             "resetSource" -> doResetSource(startedAt)
+            "installPlugin" -> doInstallPlugin(args, startedAt)
             "evalJs" -> doEvalJs(args)
             "pause" -> {
                 onMain { controller.pause() }
@@ -242,6 +245,28 @@ class BridgeController(
         } catch (error: Exception) {
             actionError(startedAt, "E_INTERNAL", error.message ?: "reset failed")
         }
+
+    private fun doInstallPlugin(
+        args: JsonObject?,
+        startedAt: Long,
+    ): BridgeResponse {
+        val url = args.arg("url")
+        if (url == null) {
+            return actionError(startedAt, "E_BAD_REQUEST", "missing args.url")
+        }
+        return when (val result = PluginHost.installFromUrl(activity, url)) {
+            is PluginInstallResult.Success -> {
+                Log.i(TAG, "plugin installed: ${result.plugin.id}@${result.plugin.version}")
+                val id = BridgeJson.str(result.plugin.id)
+                val version = BridgeJson.str(result.plugin.version)
+                val took = System.currentTimeMillis() - startedAt
+                BridgeResponse.json(
+                    """{"ok":true,"tookMs":$took,"plugin":{"id":$id,"version":$version}}""",
+                )
+            }
+            is PluginInstallResult.Failure -> actionError(startedAt, result.code, result.message)
+        }
+    }
 
     /** P2 QuickJS spike 专用：执行一段 JS，返回结果（仅调试用，不做沙箱）。 */
     private fun doEvalJs(args: JsonObject?): BridgeResponse {
