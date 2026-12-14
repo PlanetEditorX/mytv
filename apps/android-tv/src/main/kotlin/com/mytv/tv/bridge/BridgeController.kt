@@ -140,6 +140,7 @@ class BridgeController(
             "focus" -> doFocus(args, startedAt)
             "setSource" -> doSetSource(args, startedAt)
             "resetSource" -> doResetSource(startedAt)
+            "evalJs" -> doEvalJs(args)
             "pause" -> {
                 onMain { controller.pause() }
                 actionOk(startedAt, true)
@@ -241,6 +242,23 @@ class BridgeController(
         } catch (error: Exception) {
             actionError(startedAt, "E_INTERNAL", error.message ?: "reset failed")
         }
+
+    /** P2 QuickJS spike 专用：执行一段 JS，返回结果（仅调试用，不做沙箱）。 */
+    private fun doEvalJs(args: JsonObject?): BridgeResponse {
+        val script = args.arg("script")
+        if (script == null) {
+            return BridgeResponse.error(400, "E_BAD_REQUEST", "missing args.script")
+        }
+        val startedAt = System.currentTimeMillis()
+        return try {
+            val result = com.mytv.tv.plugin.JsSpike.evaluate(script)
+            val took = System.currentTimeMillis() - startedAt
+            val escaped = BridgeJson.escape(result)
+            BridgeResponse.json("""{"ok":true,"tookMs":$took,"result":"$escaped"}""")
+        } catch (error: Throwable) {
+            BridgeResponse.error(500, "E_INTERNAL", error.message ?: "js error")
+        }
+    }
 
     private fun doFocus(
         args: JsonObject?,
