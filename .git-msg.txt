@@ -1,0 +1,4 @@
+docs: 补充协议 v0 定稿单与 P0 骨架说明
+
+- docs/protocol-v0-checklist.md：协议字段/枚举/错误码定稿
+- docs/p0-skeleton-checklist.md：190 构建环境、模块骨架、质量基线与待办
