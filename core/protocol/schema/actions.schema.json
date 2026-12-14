@@ -14,7 +14,7 @@
     "actionName": {
       "type": "string",
       "enum": [
-        "navigate", "key", "tap", "focus", "scroll", "text", "play", "pause", "resume",
+        "navigate", "key", "tap", "focus", "scroll", "text", "play", "pause", "resume", "setSource", "resetSource",
         "switchLine", "setConfig", "installPlugin", "runRecipe", "waitFor", "screenshot"
       ]
     },

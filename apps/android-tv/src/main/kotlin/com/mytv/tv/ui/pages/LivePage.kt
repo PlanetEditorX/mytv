@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,18 +33,30 @@ import androidx.tv.material3.Text
 import com.mytv.core.live.SupervisorPhase
 import com.mytv.feature.live.LiveChannelSummary
 import com.mytv.feature.live.LiveUiState
+import com.mytv.tv.epg.EpgDemo
 import com.mytv.tv.live.LiveController
 import com.mytv.tv.ui.uiNode
 import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvFocus
 import com.mytv.ui.theme.MyTvRadius
 import com.mytv.ui.theme.MyTvSpacing
+import kotlinx.coroutines.delay
 
 @Composable
 fun LivePage(
     controller: LiveController,
     state: LiveUiState,
 ) {
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(EPG_REFRESH_MS)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val epg = remember(state.channels, state.channels.size) { EpgDemo.build(state.channels, nowMs) }
+    val currentProgram = state.selectedChannelId?.let { epg.currentAt(it, nowMs) }
+
     val rootModifier =
         Modifier
             .fillMaxSize()
@@ -59,18 +72,24 @@ fun LivePage(
                 color = MyTvColors.onSurface,
             )
             Text(
-                text = "共 ${state.channels.size} 个频道",
+                text = "共 ${state.channels.size} 个频道 · ${state.channels.map { it.group ?: "其他" }.distinct().size} 个分组",
                 style = MaterialTheme.typography.labelMedium,
                 color = MyTvColors.onSurfaceMuted,
                 modifier = Modifier.padding(top = MyTvSpacing.xs, bottom = MyTvSpacing.lg),
             )
+            val grouped = state.channels.groupBy { it.group ?: "其他" }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
-                items(state.channels, key = { it.id }) { channel ->
-                    ChannelItem(
-                        channel = channel,
-                        selected = channel.id == state.selectedChannelId,
-                        onSelect = { controller.selectChannel(channel.id) },
-                    )
+                grouped.forEach { (groupName, channels) ->
+                    item(key = "group.$groupName") {
+                        GroupHeader(groupName = groupName, count = channels.size)
+                    }
+                    items(channels, key = { it.id }) { channel ->
+                        ChannelItem(
+                            channel = channel,
+                            selected = channel.id == state.selectedChannelId,
+                            onSelect = { controller.selectChannel(channel.id) },
+                        )
+                    }
                 }
             }
         }
@@ -81,8 +100,38 @@ fun LivePage(
                 .clip(RoundedCornerShape(MyTvRadius.lg))
                 .background(MyTvColors.surface)
         Box(modifier = stageModifier, contentAlignment = Alignment.Center) {
-            PlayerStage(state)
+            PlayerStage(state = state, currentProgram = currentProgram?.title)
         }
+    }
+}
+
+@Composable
+private fun GroupHeader(
+    groupName: String,
+    count: Int,
+) {
+    val modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(top = MyTvSpacing.md, bottom = MyTvSpacing.xs)
+            .uiNode(
+                id = "group.$groupName",
+                role = "TEXT",
+                text = { groupName },
+                focusable = false,
+            )
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = groupName,
+            style = MaterialTheme.typography.titleSmall,
+            color = MyTvColors.primary,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "$count",
+            style = MaterialTheme.typography.labelSmall,
+            color = MyTvColors.onSurfaceMuted,
+        )
     }
 }
 
@@ -131,7 +180,10 @@ private fun ChannelItem(
 }
 
 @Composable
-private fun PlayerStage(state: LiveUiState) {
+private fun PlayerStage(
+    state: LiveUiState,
+    currentProgram: String?,
+) {
     val hasChannel = state.selectedChannelId != null
     if (!hasChannel) {
         Text(
@@ -146,14 +198,17 @@ private fun PlayerStage(state: LiveUiState) {
         return
     }
     if (state.overlayVisible) {
-        SwitchOverlay(state)
+        SwitchOverlay(state = state, currentProgram = currentProgram)
         return
     }
-    NowPlayingBadge(state)
+    NowPlayingBadge(state = state, currentProgram = currentProgram)
 }
 
 @Composable
-private fun NowPlayingBadge(state: LiveUiState) {
+private fun NowPlayingBadge(
+    state: LiveUiState,
+    currentProgram: String?,
+) {
     val badgeModifier =
         Modifier
             .clip(RoundedCornerShape(MyTvRadius.sm))
@@ -178,6 +233,23 @@ private fun NowPlayingBadge(state: LiveUiState) {
             color = MyTvColors.onSurfaceMuted,
             modifier = Modifier.padding(top = MyTvSpacing.sm),
         )
+        if (currentProgram != null) {
+            val epgModifier =
+                Modifier
+                    .padding(top = MyTvSpacing.sm)
+                    .uiNode(
+                        id = "player.epgNow",
+                        role = "TEXT",
+                        text = { currentProgram },
+                        focusable = false,
+                    )
+            Text(
+                text = "正在播出：$currentProgram",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MyTvColors.onSurface,
+                modifier = epgModifier,
+            )
+        }
     }
 }
 
@@ -186,7 +258,10 @@ private fun NowPlayingBadge(state: LiveUiState) {
  * 语义节点：overlay.root / overlay.channel / overlay.line / overlay.phase（供 AI 观察）。
  */
 @Composable
-private fun SwitchOverlay(state: LiveUiState) {
+private fun SwitchOverlay(
+    state: LiveUiState,
+    currentProgram: String?,
+) {
     val rootModifier =
         Modifier
             .fillMaxSize()
@@ -244,9 +319,19 @@ private fun SwitchOverlay(state: LiveUiState) {
                             focusable = false,
                         ),
             )
+            if (currentProgram != null) {
+                Text(
+                    text = currentProgram,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MyTvColors.onSurfaceMuted,
+                    modifier = Modifier.padding(top = MyTvSpacing.sm),
+                )
+            }
         }
     }
 }
+
+private const val EPG_REFRESH_MS = 30_000L
 
 @Composable
 private fun ErrorPanel(state: LiveUiState) {

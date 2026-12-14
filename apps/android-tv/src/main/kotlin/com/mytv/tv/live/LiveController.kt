@@ -67,6 +67,13 @@ class LiveController(
         player.resume()
     }
 
+    /** 换源时清空当前播放与重试调度。 */
+    fun reset() {
+        cancelRetry()
+        lastChannelId = null
+        player.stop()
+    }
+
     private fun handle(output: SupervisorOutput) {
         when (output.decision) {
             is SupervisorDecision.Play -> {

@@ -13,6 +13,7 @@ import com.mytv.core.protocol.EventDto
 import com.mytv.core.protocol.ProtocolJson
 import com.mytv.feature.live.LiveSession
 import com.mytv.tv.live.LiveController
+import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.ui.UiRegistry
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -26,6 +27,7 @@ class BridgeController(
     private val activity: ComponentActivity,
     private val session: LiveSession,
     private val controller: LiveController,
+    private val sourceRepository: SourceRepository,
 ) : BridgeApi {
     private val prefs = activity.getSharedPreferences("mytv_bridge", Context.MODE_PRIVATE)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -136,6 +138,8 @@ class BridgeController(
             "switchLine" -> doSwitchLine(args, startedAt)
             "tap" -> doTap(args, startedAt)
             "focus" -> doFocus(args, startedAt)
+            "setSource" -> doSetSource(args, startedAt)
+            "resetSource" -> doResetSource(startedAt)
             "pause" -> {
                 onMain { controller.pause() }
                 actionOk(startedAt, true)
@@ -203,6 +207,40 @@ class BridgeController(
         }
         return actionOk(startedAt, dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER))
     }
+
+    private fun doSetSource(
+        args: JsonObject?,
+        startedAt: Long,
+    ): BridgeResponse {
+        val url = args.arg("url")
+        if (url == null) {
+            return actionError(startedAt, "E_BAD_REQUEST", "missing args.url")
+        }
+        return try {
+            val channels = sourceRepository.fetchAndParse(url)
+            onMain {
+                controller.reset()
+                session.load(channels)
+            }
+            sourceRepository.rememberSource(url)
+            actionOk(startedAt, true)
+        } catch (error: Exception) {
+            actionError(startedAt, "E_OFFLINE", error.message ?: "fetch failed")
+        }
+    }
+
+    private fun doResetSource(startedAt: Long): BridgeResponse =
+        try {
+            val channels = sourceRepository.loadBuiltIn()
+            onMain {
+                controller.reset()
+                session.load(channels)
+            }
+            sourceRepository.rememberSource(null)
+            actionOk(startedAt, true)
+        } catch (error: Exception) {
+            actionError(startedAt, "E_INTERNAL", error.message ?: "reset failed")
+        }
 
     private fun doFocus(
         args: JsonObject?,

@@ -30,6 +30,7 @@ fun AppShell(
     session: LiveSession,
     controller: LiveController,
     bridge: BridgeController,
+    sourceDescription: String,
     modifier: Modifier = Modifier,
 ) {
     var section by remember { mutableStateOf(NavSection.LIVE) }
@@ -53,7 +54,7 @@ fun AppShell(
                 NavSection.LIVE -> LivePage(controller = controller, state = liveState)
                 NavSection.VOD -> VodPage()
                 NavSection.PLUGINS -> PluginsPage()
-                NavSection.SETTINGS -> SettingsPage(bridge = bridge)
+                NavSection.SETTINGS -> SettingsPage(bridge = bridge, sourceDescription = sourceDescription)
             }
         }
     }

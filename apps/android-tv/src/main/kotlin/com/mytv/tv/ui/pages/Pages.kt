@@ -80,7 +80,10 @@ fun PluginsPage() {
 }
 
 @Composable
-fun SettingsPage(bridge: BridgeController) {
+fun SettingsPage(
+    bridge: BridgeController,
+    sourceDescription: String,
+) {
     val rootModifier =
         Modifier
             .fillMaxSize()
@@ -105,6 +108,23 @@ fun SettingsPage(bridge: BridgeController) {
         Text(
             text = "地址：http://<本机 IP>:${bridge.port}",
             style = MaterialTheme.typography.bodyMedium,
+            color = MyTvColors.onSurfaceMuted,
+        )
+        Text(
+            text = "当前源：$sourceDescription",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MyTvColors.onSurfaceMuted,
+            modifier =
+                Modifier.uiNode(
+                    id = "settings.source",
+                    role = "TEXT",
+                    text = { sourceDescription },
+                    focusable = false,
+                ),
+        )
+        Text(
+            text = "AI 换源：POST /v1/actions {\"action\":\"setSource\",\"args\":{\"url\":\"<M3U/TXT 地址>\"}}",
+            style = MaterialTheme.typography.labelSmall,
             color = MyTvColors.onSurfaceMuted,
         )
         Text(

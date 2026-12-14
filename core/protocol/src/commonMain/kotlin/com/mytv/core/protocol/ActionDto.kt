@@ -48,6 +48,12 @@ enum class ActionName {
     @SerialName("resume")
     RESUME,
 
+    @SerialName("setSource")
+    SET_SOURCE,
+
+    @SerialName("resetSource")
+    RESET_SOURCE,
+
     @SerialName("screenshot")
     SCREENSHOT,
 }
