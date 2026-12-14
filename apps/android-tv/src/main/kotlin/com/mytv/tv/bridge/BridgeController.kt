@@ -357,32 +357,13 @@ class BridgeController(
         if (id == null || fn == null) {
             return actionError(startedAt, "E_BAD_REQUEST", "missing args.id or args.fn")
         }
-        val dir = PluginHost.latestDir(id)
-        if (dir == null) {
-            return actionError(startedAt, "E_PLUGIN_FAILED", "plugin not installed: $id")
-        }
-        val mainJs = File(dir, "main.js")
-        if (!mainJs.isFile) {
-            return actionError(startedAt, "E_PLUGIN_FAILED", "main.js missing")
-        }
         val argsJson = args?.get("args")?.toString() ?: "{}"
-        val runtime =
-            PluginRuntime(
-                HttpHostBridge(
-                    allowedDomains = PluginHost.allowedDomains(id),
-                    onLog = { level, message -> Log.i(TAG, "plugin[$id][$level] $message") },
-                ),
-            )
         return try {
-            runtime.load(mainJs.readText())
-            val result = runtime.call(fn, argsJson)
+            val result = PluginHost.runPlugin(id, fn, argsJson)
             val took = System.currentTimeMillis() - startedAt
-            Log.i(TAG, "plugin[$id].$fn ok in ${took}ms")
             BridgeResponse.json("""{"ok":true,"tookMs":$took,"result":$result}""")
         } catch (error: Exception) {
             actionError(startedAt, "E_PLUGIN_FAILED", error.message ?: "plugin call failed")
-        } finally {
-            runtime.close()
         }
     }
 

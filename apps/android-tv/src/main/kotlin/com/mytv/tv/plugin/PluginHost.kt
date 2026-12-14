@@ -5,9 +5,11 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.mytv.core.diagnostics.DiagnosticsLog
 import com.mytv.core.plugins.InstalledPlugin
 import com.mytv.core.plugins.PluginInstallResult
 import com.mytv.core.plugins.PluginInstaller
+import com.mytv.core.protocol.EventLevel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -18,16 +20,22 @@ import java.net.URL
 
 /**
  * 插件宿主：持有安装器（受信公钥来自 assets/trusted-plugins.json），
- * 负责下载 .tvp 并安装；供插件页与 AI Bridge 共用。
+ * 负责下载/安装/启停，以及通过 PluginRuntime 调用插件函数。
+ * 供插件页、影视页与 AI Bridge 共用。
  */
 object PluginHost {
     private var installer: PluginInstaller? = null
+    private var log: DiagnosticsLog? = null
 
-    /** 变更计数：安装/卸载后自增，供 Compose 触发刷新。 */
+    /** 变更计数：安装/卸载/启停后自增，供 Compose 刷新。 */
     var revision: Int by mutableStateOf(0)
         private set
 
-    fun init(context: Context) {
+    fun init(
+        context: Context,
+        diagnostics: DiagnosticsLog? = null,
+    ) {
+        log = diagnostics
         if (installer != null) {
             return
         }
@@ -44,12 +52,70 @@ object PluginHost {
         revision += 1
     }
 
-    fun latestDir(id: String): java.io.File? = installer?.latestDir(id)
+    fun uninstall(id: String) {
+        installer?.uninstall(id)
+        revision += 1
+    }
+
+    fun latestDir(id: String): File? = installer?.latestDir(id)
 
     fun allowedDomains(id: String): List<String> = installer?.allowedDomains(id) ?: emptyList()
 
-    /** 同步调用插件函数（阻塞，调用方必须在后台线程）。 */
+    /** 同步调用插件函数（阻塞，调用方必须在后台线程）。会写 plugin.invoke.* 事件。 */
     fun runPlugin(
+        id: String,
+        fn: String,
+        argsJson: String,
+    ): String {
+        val startedAt = System.currentTimeMillis()
+        log?.emit(
+            level = EventLevel.INFO,
+            module = "plugin",
+            event = "plugin.invoke.start",
+            data = mapOf("pluginId" to id, "fn" to fn),
+        )
+        return try {
+            val result = invokeInternal(id, fn, argsJson)
+            val took = System.currentTimeMillis() - startedAt
+            log?.emit(
+                level = EventLevel.INFO,
+                module = "plugin",
+                event = "plugin.invoke.end",
+                durationMs = took,
+                data = mapOf("pluginId" to id, "fn" to fn, "bytes" to result.length.toString()),
+            )
+            result
+        } catch (error: Exception) {
+            emitFailure(id, fn, startedAt, error)
+            throw error
+        }
+    }
+
+    private fun emitFailure(
+        id: String,
+        fn: String,
+        startedAt: Long,
+        error: Exception,
+    ) {
+        val cause =
+            when {
+                error.message?.contains("timeout") == true -> "timeout"
+                error.message?.contains("domain not allowed") == true -> "network_denied"
+                else -> "js_error"
+            }
+        log?.emit(
+            level = EventLevel.ERROR,
+            module = "plugin",
+            event = "plugin.invoke.fail",
+            durationMs = System.currentTimeMillis() - startedAt,
+            errorCode = "E_PLUGIN_FAILED",
+            cause = cause,
+            message = error.message,
+            data = mapOf("pluginId" to id, "fn" to fn),
+        )
+    }
+
+    private fun invokeInternal(
         id: String,
         fn: String,
         argsJson: String,
@@ -70,11 +136,6 @@ object PluginHost {
         } finally {
             runtime.close()
         }
-    }
-
-    fun uninstall(id: String) {
-        installer?.uninstall(id)
-        revision += 1
     }
 
     fun installFromUrl(

@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
         session = LiveSession(log = log)
         sourceRepository = SourceRepository(this)
         session.load(sourceRepository.loadBuiltIn())
-        PluginHost.init(this)
+        PluginHost.init(this, log)
         EpgHost.init(this)
 
         player = ExoLivePlayer(this) { facts -> controller.onPlayerFacts(facts) }

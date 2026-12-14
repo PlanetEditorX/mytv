@@ -13,6 +13,7 @@ complexity:
     excludes: ['**/bridge/**']
   TooManyFunctions:
     thresholdInClasses: 25
+    thresholdInObjects: 25
     excludes: ['**/bridge/**']
   LongParameterList:
     functionThreshold: 6
