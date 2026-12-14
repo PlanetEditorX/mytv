@@ -151,6 +151,8 @@ class BridgeController(
             "resetEpg" -> doResetEpg(startedAt)
             "evalJs" -> doEvalJs(args)
             "runPlugin" -> doRunPlugin(args, startedAt)
+            "setPluginEnabled" -> doSetPluginEnabled(args, startedAt)
+            "uninstallPlugin" -> doUninstallPlugin(args, startedAt)
             "dumpPluginJs" -> doDumpPluginJs(args)
             "evalJsProbe" -> {
                 val result = com.mytv.tv.plugin.JsBridgeProbe.run()
@@ -321,6 +323,31 @@ class BridgeController(
     }
 
     /** 调用已安装插件函数：{"id":"...","fn":"search","args":{...}} → 插件 JSON 结果。 */
+    private fun doSetPluginEnabled(
+        args: JsonObject?,
+        startedAt: Long,
+    ): BridgeResponse {
+        val id = args.arg("id")
+        if (id == null) {
+            return actionError(startedAt, "E_BAD_REQUEST", "missing args.id")
+        }
+        val enabled = args.arg("enabled")?.toBoolean() ?: true
+        PluginHost.setEnabled(id, enabled)
+        return actionOk(startedAt, true)
+    }
+
+    private fun doUninstallPlugin(
+        args: JsonObject?,
+        startedAt: Long,
+    ): BridgeResponse {
+        val id = args.arg("id")
+        if (id == null) {
+            return actionError(startedAt, "E_BAD_REQUEST", "missing args.id")
+        }
+        PluginHost.uninstall(id)
+        return actionOk(startedAt, true)
+    }
+
     private fun doRunPlugin(
         args: JsonObject?,
         startedAt: Long,

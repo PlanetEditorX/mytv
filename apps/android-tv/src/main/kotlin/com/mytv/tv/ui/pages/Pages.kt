@@ -74,15 +74,6 @@ private fun badgeModifier(): Modifier =
         .padding(horizontal = MyTvSpacing.md, vertical = MyTvSpacing.sm)
 
 @Composable
-fun VodPage() {
-    PageScaffold(
-        pageId = "page.vod",
-        title = "影视",
-        description = "内容以插件接入，P3 起可用",
-    )
-}
-
-@Composable
 fun PluginsPage() {
     val revision = PluginHost.revision
     val plugins = remember(revision) { PluginHost.list() }

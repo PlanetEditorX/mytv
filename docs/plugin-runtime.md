@@ -80,6 +80,19 @@ POST /v1/actions
 - 未发插件事件（`plugin.invoke.*`），日志只到 logcat `MYTV_BRIDGE`。
 - 多文件插件不支持（P3 用 esbuild 打包成单文件）。
 
+## 影视页调试台（P2-6）
+
+「影视」页现阶段是插件调试台，用于验证插件在真实 UI 上可用：
+
+- 左列：已启用插件（`vod.plugin.<id>`）
+- 中列：四个固定动作 `vod.action.recommend/search/detail/play`
+- 右列：结果面板 `vod.result`（截断 200 字供 AI 读取，完整结果在 logcat `MYTV_PLUGIN`）
+
+实测（真机遥控器路径）：进入影视页 → 选中插件 → 选「播放 id=1 第1集」→ 结果面板显示
+`{"url":"https://example.com/play/1/1.m3u8"}`。
+
+正式影视 UI（封面墙、详情页、选集、续播）属 P3。
+
 ## 下一步
 
 1. `plugin.invoke.*` 事件接入监控面板与诊断包

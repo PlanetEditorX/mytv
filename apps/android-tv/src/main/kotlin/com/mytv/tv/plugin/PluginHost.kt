@@ -1,6 +1,7 @@
 package com.mytv.tv.plugin
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -46,6 +47,30 @@ object PluginHost {
     fun latestDir(id: String): java.io.File? = installer?.latestDir(id)
 
     fun allowedDomains(id: String): List<String> = installer?.allowedDomains(id) ?: emptyList()
+
+    /** 同步调用插件函数（阻塞，调用方必须在后台线程）。 */
+    fun runPlugin(
+        id: String,
+        fn: String,
+        argsJson: String,
+    ): String {
+        val dir = latestDir(id) ?: error("plugin not installed: $id")
+        val mainJs = File(dir, "main.js")
+        check(mainJs.isFile) { "main.js missing" }
+        val runtime =
+            PluginRuntime(
+                HttpHostBridge(
+                    allowedDomains = allowedDomains(id),
+                    onLog = { level, message -> Log.i(TAG, "[$id][$level] $message") },
+                ),
+            )
+        return try {
+            runtime.load(mainJs.readText())
+            runtime.call(fn, argsJson)
+        } finally {
+            runtime.close()
+        }
+    }
 
     fun uninstall(id: String) {
         installer?.uninstall(id)
@@ -97,6 +122,7 @@ object PluginHost {
         return root["keys"]?.jsonArray?.mapNotNull { it.jsonPrimitive.content } ?: emptyList()
     }
 
+    private const val TAG = "MYTV_PLUGIN"
     private const val TRUSTED_KEYS_ASSET = "trusted-plugins.json"
     private const val TIMEOUT_MS = 15_000
     private const val HTTP_OK_MIN = 200
