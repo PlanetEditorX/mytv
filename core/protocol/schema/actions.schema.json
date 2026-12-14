@@ -1,0 +1,182 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://mytv.dev/schema/actions-v1.json",
+  "title": "Actions",
+  "description": "控制面：POST /v1/actions 与 JSON-RPC action.exec 共用",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["request", "response"],
+  "properties": {
+    "request": { "$ref": "#/definitions/request" },
+    "response": { "$ref": "#/definitions/response" }
+  },
+  "definitions": {
+    "actionName": {
+      "type": "string",
+      "enum": [
+        "navigate", "key", "tap", "focus", "scroll", "text", "play",
+        "switchLine", "setConfig", "installPlugin", "runRecipe", "waitFor", "screenshot"
+      ]
+    },
+    "keyName": {
+      "type": "string",
+      "enum": [
+        "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT", "DPAD_CENTER",
+        "BACK", "HOME", "MENU", "MEDIA_PLAY_PAUSE"
+      ]
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "args"],
+      "properties": {
+        "id": { "type": ["string", "null"] },
+        "action": { "$ref": "#/definitions/actionName" },
+        "timeoutMs": { "type": ["integer", "null"], "minimum": 1 },
+        "args": {
+          "oneOf": [
+            { "$ref": "#/definitions/navigateArgs" },
+            { "$ref": "#/definitions/keyArgs" },
+            { "$ref": "#/definitions/tapArgs" },
+            { "$ref": "#/definitions/focusArgs" },
+            { "$ref": "#/definitions/scrollArgs" },
+            { "$ref": "#/definitions/textArgs" },
+            { "$ref": "#/definitions/playArgs" },
+            { "$ref": "#/definitions/switchLineArgs" },
+            { "$ref": "#/definitions/setConfigArgs" },
+            { "$ref": "#/definitions/installPluginArgs" },
+            { "$ref": "#/definitions/waitForArgs" },
+            { "$ref": "#/definitions/emptyArgs" }
+          ]
+        }
+      }
+    },
+    "navigateArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page"],
+      "properties": {
+        "page": { "type": "string" },
+        "args": { "type": ["object", "null"] }
+      }
+    },
+    "keyArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key"],
+      "properties": { "key": { "$ref": "#/definitions/keyName" } }
+    },
+    "tapArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "nodeId": { "type": ["string", "null"] },
+        "x": { "type": ["integer", "null"] },
+        "y": { "type": ["integer", "null"] }
+      }
+    },
+    "focusArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nodeId"],
+      "properties": { "nodeId": { "type": "string" } }
+    },
+    "scrollArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nodeId", "direction"],
+      "properties": {
+        "nodeId": { "type": "string" },
+        "direction": { "type": "string", "enum": ["UP", "DOWN", "LEFT", "RIGHT"] },
+        "amountPx": { "type": ["integer", "null"], "minimum": 1 }
+      }
+    },
+    "textArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nodeId", "text"],
+      "properties": {
+        "nodeId": { "type": "string" },
+        "text": { "type": "string" },
+        "submit": { "type": "boolean" }
+      }
+    },
+    "playArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "channelId": { "type": ["string", "null"] },
+        "lineId": { "type": ["string", "null"] }
+      }
+    },
+    "switchLineArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "channelId": { "type": ["string", "null"] } }
+    },
+    "setConfigArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "key", "value"],
+      "properties": {
+        "scope": { "type": "string", "enum": ["app", "live", "plugin"] },
+        "key": { "type": "string" },
+        "value": { "type": ["string", "number", "boolean"] }
+      }
+    },
+    "installPluginArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string" },
+        "version": { "type": ["string", "null"] },
+        "url": { "type": ["string", "null"] }
+      }
+    },
+    "waitForArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timeoutMs"],
+      "properties": {
+        "nodeId": { "type": ["string", "null"] },
+        "state": { "type": ["string", "null"] },
+        "timeoutMs": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "emptyArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "E_TIMEOUT", "E_NO_LINE_AVAILABLE", "E_PLAYER_ERROR", "E_OFFLINE",
+            "E_PLUGIN_FAILED", "E_PLUGIN_INVALID_SIG", "E_ACTION_UNSUPPORTED",
+            "E_BUSY", "E_UNAUTHORIZED", "E_READONLY"
+          ]
+        },
+        "message": { "type": "string" },
+        "details": { "type": ["string", "null"] }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "tookMs", "stateRevision"],
+      "properties": {
+        "id": { "type": ["string", "null"] },
+        "ok": { "type": "boolean" },
+        "tookMs": { "type": "integer", "minimum": 0 },
+        "stateRevision": { "type": "integer", "minimum": 0 },
+        "error": { "oneOf": [{ "$ref": "#/definitions/error" }, { "type": "null" }] }
+      }
+    }
+  }
+}

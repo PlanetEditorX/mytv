@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://mytv.dev/schema/plugins-v1.json",
+  "title": "PluginSummaries",
+  "description": "插件运行时摘要列表。完整 manifest schema 由 sdk/plugin-spec 在 P0-3 提供，本文件届时改为 $ref",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "plugins"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "plugins": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/summary" }
+    }
+  },
+  "definitions": {
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "enabled", "state"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(\\.[a-z0-9]+)+$"
+        },
+        "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+        "enabled": { "type": "boolean" },
+        "state": {
+          "type": "string",
+          "enum": ["NOT_INSTALLED", "INSTALLING", "READY", "DISABLED", "FAILED"]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "ts": 1765700000123,
+  "revision": 812,
+  "rootId": "root",
+  "truncated": false,
+  "nodes": [
+    {
+      "id": "root",
+      "parentId": null,
+      "index": 0,
+      "role": "PAGE",
+      "text": null,
+      "label": "直播",
+      "value": null,
+      "bounds": { "x": 0, "y": 0, "w": 1920, "h": 1080 },
+      "focusable": false,
+      "focused": false,
+      "selected": false,
+      "enabled": true,
+      "scroll": null,
+      "actions": []
+    },
+    {
+      "id": "nav.live",
+      "parentId": "root",
+      "index": 0,
+      "role": "NAV_ITEM",
+      "text": "直播",
+      "label": "直播",
+      "value": null,
+      "bounds": { "x": 0, "y": 120, "w": 280, "h": 72 },
+      "focusable": true,
+      "focused": true,
+      "selected": true,
+      "enabled": true,
+      "scroll": null,
+      "actions": ["tap", "focus"]
+    }
+  ]
+}

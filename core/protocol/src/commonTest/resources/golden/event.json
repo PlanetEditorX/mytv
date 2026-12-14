@@ -1,0 +1,16 @@
+{
+  "seq": 90210,
+  "ts": 1765700000456,
+  "level": "warn",
+  "module": "live",
+  "event": "live.watchdog.trigger",
+  "sessionId": "s-3",
+  "channelId": "cctv1",
+  "lineId": "l-7",
+  "attempt": 2,
+  "durationMs": 8123,
+  "errorCode": null,
+  "cause": "position_stalled",
+  "message": null,
+  "data": { "positionMs": 42000, "stallMs": 8123, "fatal": false }
+}

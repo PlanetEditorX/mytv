@@ -1,0 +1,197 @@
+openapi: 3.0.3
+info:
+  title: mytv AI Bridge
+  version: 1.0.0
+  description: 局域网控制与排障接口。默认仅局域网 + 配对码 + 审计，可只读。
+servers:
+  - url: http://127.0.0.1:8686
+    description: 设备本地
+security:
+  - bearerAuth: []
+tags:
+  - name: state
+  - name: actions
+  - name: events
+  - name: diagnostics
+  - name: recipes
+
+paths:
+  /v1/pair:
+    post:
+      summary: 配对换取 token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code:
+                  type: string
+      responses:
+        "200":
+          description: 配对成功
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [token, scope]
+                properties:
+                  token:
+                    type: string
+                  scope:
+                    type: string
+                    enum: [readonly, control]
+        "401":
+          description: 配对码错误
+
+  /v1/state:
+    get:
+      tags: [state]
+      summary: 当前全局状态
+      responses:
+        "200":
+          description: 状态快照
+          content:
+            application/json:
+              schema:
+                $ref: "schema/state.schema.json"
+
+  /v1/ui/tree:
+    get:
+      tags: [state]
+      summary: 语义 UI 树
+      parameters:
+        - name: depth
+          in: query
+          schema:
+            type: string
+            enum: [visible, full]
+            default: visible
+      responses:
+        "200":
+          description: UI 树
+          content:
+            application/json:
+              schema:
+                $ref: "schema/ui-tree.schema.json"
+
+  /v1/actions:
+    post:
+      tags: [actions]
+      summary: 执行控制动作
+      parameters:
+        - name: X-Readonly
+          in: header
+          schema:
+            type: string
+            enum: ["1"]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "schema/actions.schema.json#/definitions/request"
+      responses:
+        "200":
+          description: 动作结果
+          content:
+            application/json:
+              schema:
+                $ref: "schema/actions.schema.json#/definitions/response"
+        "401":
+          description: 未授权
+
+  /v1/events:
+    get:
+      tags: [events]
+      summary: 事件轮询
+      parameters:
+        - name: sinceSeq
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 200
+      responses:
+        "200":
+          description: 事件列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "schema/events.schema.json"
+
+  /v1/diagnostics/bundle:
+    get:
+      tags: [diagnostics]
+      summary: 诊断包（zip）
+      responses:
+        "200":
+          description: zip 诊断包，内含 manifest/state/ui-tree/events/timeline/config/network
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+
+  /v1/recipes/run:
+    post:
+      tags: [recipes]
+      summary: 回放测试配方
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [steps]
+              properties:
+                id:
+                  type: string
+                steps:
+                  type: array
+                  items:
+                    $ref: "schema/actions.schema.json#/definitions/request"
+      responses:
+        "200":
+          description: 配方执行结果
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [ok, results]
+                properties:
+                  ok:
+                    type: boolean
+                  results:
+                    type: array
+                    items:
+                      $ref: "schema/actions.schema.json#/definitions/response"
+
+  /v1/stream:
+    get:
+      summary: WebSocket 实时流（日志/状态/事件）
+      responses:
+        "101":
+          description: 协议升级为 WebSocket
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer

@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://mytv.dev/schema/diagnostics-v1.json",
+  "title": "DiagnosticsBundle",
+  "description": "诊断包清单；包内固定 7 类文件。URL 仅保留 scheme+host+path，query 全删",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ts", "app", "device", "files"],
+  "properties": {
+    "ts": { "type": "integer", "minimum": 0 },
+    "app": { "$ref": "#/definitions/appInfo" },
+    "device": { "$ref": "#/definitions/deviceInfo" },
+    "files": { "type": "array", "items": { "$ref": "#/definitions/file" } }
+  },
+  "definitions": {
+    "appInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "buildType", "buildId"],
+      "properties": {
+        "version": { "type": "string" },
+        "buildType": { "type": "string" },
+        "buildId": { "type": "string" }
+      }
+    },
+    "deviceInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "sdkInt", "abi", "screen", "locale"],
+      "properties": {
+        "model": { "type": "string" },
+        "sdkInt": { "type": "integer", "minimum": 1 },
+        "abi": { "type": "string" },
+        "screen": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["w", "h", "densityDpi"],
+          "properties": {
+            "w": { "type": "integer", "minimum": 1 },
+            "h": { "type": "integer", "minimum": 1 },
+            "densityDpi": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "locale": { "type": "string" }
+      }
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "bytes", "sha256"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": [
+            "manifest.json", "state.json", "ui-tree.json", "events.jsonl",
+            "timeline.json", "config.redacted.json", "network.json"
+          ]
+        },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    }
+  }
+}

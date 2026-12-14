@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "ts": 1765700000000,
+  "revision": 812,
+  "app": { "version": "0.1.0", "buildType": "debug", "buildId": "g8f2c1a" },
+  "device": {
+    "model": "MiTV",
+    "sdkInt": 28,
+    "abi": "armeabi-v7a",
+    "screen": { "w": 1920, "h": 1080, "densityDpi": 320 },
+    "locale": "zh-CN"
+  },
+  "route": { "page": "live", "stack": ["home", "live"], "focusedNodeId": "nav.live" },
+  "network": { "online": true, "type": "wifi", "rttMs": 12 },
+  "supervisor": {
+    "state": "STABLE",
+    "lastSwitchAtMs": null,
+    "switchCount": 3,
+    "consecutiveFailures": 0,
+    "blacklisted": [{ "lineId": "l-7", "untilMs": 1765700600000, "reason": "timeout" }],
+    "watchdog": { "armed": true, "lastTickMs": 1765700000000, "stallMs": 0 }
+  },
+  "live": {
+    "channelId": "cctv1",
+    "channelName": "CCTV-1",
+    "channelNumber": 1,
+    "lineId": "l-3",
+    "lineIndex": 0,
+    "lineTotal": 3,
+    "playback": "PLAYING",
+    "positionMs": 42000,
+    "bufferedMs": 60000,
+    "resolution": { "w": 1920, "h": 1080 },
+    "bitrateKbps": null,
+    "errorCode": null,
+    "errorMessage": null
+  },
+  "vod": null,
+  "plugins": [{ "id": "com.mytv.sample", "version": "0.1.0", "enabled": true, "state": "READY" }],
+  "errorCode": null,
+  "errorMessage": null
+}

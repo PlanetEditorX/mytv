@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    { "id": "com.mytv.sample", "version": "0.1.0", "enabled": true, "state": "READY" },
+    { "id": "com.mytv.douban", "version": "0.2.1", "enabled": false, "state": "DISABLED" }
+  ]
+}

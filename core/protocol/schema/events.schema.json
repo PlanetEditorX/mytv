@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://mytv.dev/schema/events-v1.json",
+  "title": "Event",
+  "description": "结构化事件信封；data 值只允许 string|number|boolean",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["seq", "ts", "level", "module", "event"],
+  "properties": {
+    "seq": { "type": "integer", "minimum": 0 },
+    "ts": { "type": "integer", "minimum": 0 },
+    "level": { "type": "string", "enum": ["debug", "info", "warn", "error"] },
+    "module": { "type": "string", "minLength": 1 },
+    "event": { "type": "string", "pattern": "^[a-z]+(\\.[a-z0-9]+)+$" },
+    "sessionId": { "type": ["string", "null"] },
+    "channelId": { "type": ["string", "null"] },
+    "lineId": { "type": ["string", "null"] },
+    "attempt": { "type": ["integer", "null"], "minimum": 0 },
+    "durationMs": { "type": ["integer", "null"], "minimum": 0 },
+    "errorCode": {
+      "type": ["string", "null"],
+      "enum": [
+        null, "E_TIMEOUT", "E_NO_LINE_AVAILABLE", "E_PLAYER_ERROR", "E_OFFLINE",
+        "E_PLUGIN_FAILED", "E_PLUGIN_INVALID_SIG", "E_ACTION_UNSUPPORTED",
+        "E_BUSY", "E_UNAUTHORIZED", "E_READONLY"
+      ]
+    },
+    "cause": {
+      "type": ["string", "null"],
+      "enum": [null, "position_stalled", "no_first_frame", "player_error", "network_lost", "buffer_empty"]
+    },
+    "message": { "type": ["string", "null"] },
+    "data": {
+      "type": "object",
+      "additionalProperties": { "type": ["string", "number", "boolean"] }
+    }
+  }
+}

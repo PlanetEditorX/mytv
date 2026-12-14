@@ -1,0 +1,178 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://mytv.dev/schema/state-v1.json",
+  "title": "AppState",
+  "description": "mytv 全局状态快照（AI Bridge GET /v1/state 与 JSON-RPC state.get 共用）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "ts", "revision", "app", "device", "route", "network", "supervisor"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "ts": { "type": "integer", "minimum": 0 },
+    "revision": { "type": "integer", "minimum": 0 },
+    "app": { "$ref": "#/definitions/appInfo" },
+    "device": { "$ref": "#/definitions/deviceInfo" },
+    "route": { "$ref": "#/definitions/route" },
+    "network": { "$ref": "#/definitions/network" },
+    "supervisor": { "$ref": "#/definitions/supervisor" },
+    "live": { "oneOf": [{ "$ref": "#/definitions/live" }, { "type": "null" }] },
+    "vod": { "oneOf": [{ "$ref": "#/definitions/vod" }, { "type": "null" }] },
+    "plugins": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/pluginSummary" }
+    },
+    "errorCode": { "type": ["string", "null"] },
+    "errorMessage": { "type": ["string", "null"] }
+  },
+  "definitions": {
+    "appInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "buildType", "buildId"],
+      "properties": {
+        "version": { "type": "string" },
+        "buildType": { "type": "string" },
+        "buildId": { "type": "string" }
+      }
+    },
+    "screen": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["w", "h", "densityDpi"],
+      "properties": {
+        "w": { "type": "integer", "minimum": 1 },
+        "h": { "type": "integer", "minimum": 1 },
+        "densityDpi": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "deviceInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "sdkInt", "abi", "screen", "locale"],
+      "properties": {
+        "model": { "type": "string" },
+        "sdkInt": { "type": "integer", "minimum": 1 },
+        "abi": { "type": "string" },
+        "screen": { "$ref": "#/definitions/screen" },
+        "locale": { "type": "string" }
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "stack"],
+      "properties": {
+        "page": { "type": "string" },
+        "stack": { "type": "array", "items": { "type": "string" } },
+        "focusedNodeId": { "type": ["string", "null"] }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["online", "type"],
+      "properties": {
+        "online": { "type": "boolean" },
+        "type": { "type": "string" },
+        "rttMs": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "watchdog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["armed", "stallMs"],
+      "properties": {
+        "armed": { "type": "boolean" },
+        "lastTickMs": { "type": ["integer", "null"] },
+        "stallMs": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "blacklistEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lineId", "untilMs", "reason"],
+      "properties": {
+        "lineId": { "type": "string" },
+        "untilMs": { "type": "integer", "minimum": 0 },
+        "reason": { "type": "string" }
+      }
+    },
+    "supervisor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "switchCount", "consecutiveFailures"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["IDLE", "PROBING", "WARMING", "STABLE", "DEGRADED", "SWITCHING", "RECOVERING"]
+        },
+        "lastSwitchAtMs": { "type": ["integer", "null"] },
+        "switchCount": { "type": "integer", "minimum": 0 },
+        "consecutiveFailures": { "type": "integer", "minimum": 0 },
+        "blacklisted": { "type": "array", "items": { "$ref": "#/definitions/blacklistEntry" } },
+        "watchdog": { "oneOf": [{ "$ref": "#/definitions/watchdog" }, { "type": "null" }] }
+      }
+    },
+    "size": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["w", "h"],
+      "properties": {
+        "w": { "type": "integer", "minimum": 1 },
+        "h": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "live": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "channelId", "channelName", "lineId", "lineIndex", "lineTotal",
+        "playback", "positionMs", "bufferedMs"
+      ],
+      "properties": {
+        "channelId": { "type": "string" },
+        "channelName": { "type": "string" },
+        "channelNumber": { "type": ["integer", "null"] },
+        "lineId": { "type": "string" },
+        "lineIndex": { "type": "integer", "minimum": 0 },
+        "lineTotal": { "type": "integer", "minimum": 0 },
+        "playback": {
+          "type": "string",
+          "enum": ["IDLE", "PROBING", "WARMING", "PLAYING", "BUFFERING", "SWITCHING", "ERROR"]
+        },
+        "positionMs": { "type": "integer", "minimum": 0 },
+        "bufferedMs": { "type": "integer", "minimum": 0 },
+        "resolution": { "oneOf": [{ "$ref": "#/definitions/size" }, { "type": "null" }] },
+        "bitrateKbps": { "type": ["integer", "null"], "minimum": 0 },
+        "errorCode": { "type": ["string", "null"] },
+        "errorMessage": { "type": ["string", "null"] }
+      }
+    },
+    "vod": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["itemId", "title", "positionMs"],
+      "properties": {
+        "itemId": { "type": "string" },
+        "title": { "type": "string" },
+        "positionMs": { "type": "integer", "minimum": 0 },
+        "durationMs": { "type": ["integer", "null"], "minimum": 0 },
+        "episodeIndex": { "type": ["integer", "null"] }
+      }
+    },
+    "pluginSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "enabled", "state"],
+      "properties": {
+        "id": { "type": "string" },
+        "version": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "state": {
+          "type": "string",
+          "enum": ["NOT_INSTALLED", "INSTALLING", "READY", "DISABLED", "FAILED"]
+        }
+      }
+    }
+  }
+}

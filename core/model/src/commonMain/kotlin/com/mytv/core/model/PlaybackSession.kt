@@ -1,5 +1,8 @@
 package com.mytv.core.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 enum class SupervisorState { IDLE, PROBING, WARMING, STABLE, DEGRADED, SWITCHING, RECOVERING }
 
 data class PlaybackFacts(

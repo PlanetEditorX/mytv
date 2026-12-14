@@ -1,0 +1,72 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://mytv.dev/schema/ui-tree-v1.json",
+  "title": "UiTree",
+  "description": "语义 UI 树：扁平数组 + parentId/index，不含 children；单次上限 1500 节点",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "ts", "revision", "rootId", "nodes"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "ts": { "type": "integer", "minimum": 0 },
+    "revision": { "type": "integer", "minimum": 0 },
+    "rootId": { "type": "string" },
+    "truncated": { "type": "boolean" },
+    "nodes": {
+      "type": "array",
+      "maxItems": 1500,
+      "items": { "$ref": "#/definitions/node" }
+    }
+  },
+  "definitions": {
+    "bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "w", "h"],
+      "properties": {
+        "x": { "type": "integer" },
+        "y": { "type": "integer" },
+        "w": { "type": "integer", "minimum": 0 },
+        "h": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "scroll": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vertical", "offsetPx", "maxPx"],
+      "properties": {
+        "vertical": { "type": "boolean" },
+        "offsetPx": { "type": "integer", "minimum": 0 },
+        "maxPx": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "index", "role", "bounds", "focusable", "focused", "enabled"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "parentId": { "type": ["string", "null"] },
+        "index": { "type": "integer", "minimum": 0 },
+        "role": {
+          "type": "string",
+          "enum": [
+            "PAGE", "NAV_RAIL", "NAV_ITEM", "LIST", "LIST_ITEM", "BUTTON", "TEXT",
+            "IMAGE", "PLAYER", "SEARCH_FIELD", "TOGGLE", "PROGRESS", "DIALOG",
+            "SHEET", "ERROR_PAGE", "TOAST", "KEYBOARD", "UNKNOWN"
+          ]
+        },
+        "text": { "type": ["string", "null"] },
+        "label": { "type": ["string", "null"] },
+        "value": { "type": ["string", "null"] },
+        "bounds": { "$ref": "#/definitions/bounds" },
+        "focusable": { "type": "boolean" },
+        "focused": { "type": "boolean" },
+        "selected": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "scroll": { "oneOf": [{ "$ref": "#/definitions/scroll" }, { "type": "null" }] },
+        "actions": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

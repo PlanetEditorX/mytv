@@ -1,0 +1,58 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://mytv.dev/schema/live-supervisor-events-v1.json",
+  "title": "LiveSupervisorEvents",
+  "description": "线路监督器状态机与 live.* 事件字段绑定",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["states", "transitions", "events"],
+  "properties": {
+    "states": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["IDLE", "PROBING", "WARMING", "STABLE", "DEGRADED", "SWITCHING", "RECOVERING"]
+      }
+    },
+    "transitions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to", "trigger"],
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "probe_result", "first_frame", "watchdog_trigger", "player_error",
+              "network_change", "switch_begin", "switch_success", "switch_fail", "reset"
+            ]
+          }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "requiredData"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "live.channel.select", "live.line.probe.start", "live.line.probe.result",
+              "live.firstframe", "live.buffer.stall", "live.watchdog.trigger",
+              "live.line.switch.begin", "live.line.switch.success", "live.line.switch.fail",
+              "live.circuit.open", "live.circuit.close", "live.supervisor.transition",
+              "live.error"
+            ]
+          },
+          "requiredData": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

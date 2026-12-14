@@ -22,6 +22,9 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
+        jvmTest.dependencies {
+            implementation("com.networknt:json-schema-validator:1.5.6")
+        }
     }
 }
 

@@ -1,0 +1,6 @@
+{
+  "id": "a-17",
+  "action": "key",
+  "timeoutMs": 2000,
+  "args": { "key": "DPAD_DOWN" }
+}
