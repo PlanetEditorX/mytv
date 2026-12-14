@@ -18,3 +18,4 @@ dist/
 *.jks
 *.keystore
 signing.properties
+.git-msg.txt
