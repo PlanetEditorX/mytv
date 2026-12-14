@@ -1,0 +1,16 @@
+{
+  "name": "@mytv/ai-bridge-mcp",
+  "version": "0.1.0",
+  "description": "mytv AI Bridge 的 MCP 工具封装（stdio JSON-RPC）",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "mytv-mcp": "bin/mytv-mcp.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/"
+  }
+}
