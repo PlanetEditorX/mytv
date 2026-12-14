@@ -1,5 +1,6 @@
 ﻿package com.mytv.tv.ui
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -61,6 +62,13 @@ object UiRegistry {
     }
 
     @Synchronized
+    fun remove(id: String) {
+        if (entries.remove(id) != null) {
+            revision += 1
+        }
+    }
+
+    @Synchronized
     fun snapshot(): Pair<Long, List<Entry>> = revision to entries.values.toList()
 }
 
@@ -75,6 +83,9 @@ fun Modifier.uiNode(
     composed {
         LaunchedEffect(focused) {
             UiRegistry.setFocused(id, focused)
+        }
+        DisposableEffect(id) {
+            onDispose { UiRegistry.remove(id) }
         }
         this.onGloballyPositioned { coordinates ->
             UiRegistry.upsert(

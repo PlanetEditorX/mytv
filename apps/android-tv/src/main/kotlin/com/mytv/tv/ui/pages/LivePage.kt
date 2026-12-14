@@ -133,45 +133,149 @@ private fun ChannelItem(
 @Composable
 private fun PlayerStage(state: LiveUiState) {
     val hasChannel = state.selectedChannelId != null
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (!hasChannel) {
-            Text(
-                text = "选择左侧频道开始播放",
-                style = MaterialTheme.typography.titleLarge,
-                color = MyTvColors.onSurfaceMuted,
-            )
-            return@Column
-        }
-        val nameModifier =
-            Modifier.uiNode(
-                id = "player.channelName",
+    if (!hasChannel) {
+        Text(
+            text = "选择左侧频道开始播放",
+            style = MaterialTheme.typography.titleLarge,
+            color = MyTvColors.onSurfaceMuted,
+        )
+        return
+    }
+    if (state.errorCode != null) {
+        ErrorPanel(state)
+        return
+    }
+    if (state.overlayVisible) {
+        SwitchOverlay(state)
+        return
+    }
+    NowPlayingBadge(state)
+}
+
+@Composable
+private fun NowPlayingBadge(state: LiveUiState) {
+    val badgeModifier =
+        Modifier
+            .clip(RoundedCornerShape(MyTvRadius.sm))
+            .background(MyTvColors.scrim)
+            .padding(horizontal = MyTvSpacing.lg, vertical = MyTvSpacing.md)
+            .uiNode(
+                id = "player.nowPlaying",
                 role = "TEXT",
                 text = { state.selectedChannelName },
                 focusable = false,
             )
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = state.selectedChannelName ?: "",
-            style = MaterialTheme.typography.displaySmall,
+            style = MaterialTheme.typography.titleLarge,
             color = MyTvColors.onSurface,
-            modifier = nameModifier,
+            modifier = badgeModifier,
         )
         Text(
-            text = "线路 ${state.lineIndex}/${state.lineTotal} · ${state.phase.label()} · 第 ${state.attempt} 次尝试",
-            style = MaterialTheme.typography.bodyMedium,
+            text = "线路 ${state.lineIndex}/${state.lineTotal}",
+            style = MaterialTheme.typography.labelMedium,
             color = MyTvColors.onSurfaceMuted,
             modifier = Modifier.padding(top = MyTvSpacing.sm),
         )
-        if (state.errorCode != null) {
+    }
+}
+
+/**
+ * 换台遮挡：台名 + 线路 x/y + 阶段提示，覆盖整个舞台区。
+ * 语义节点：overlay.root / overlay.channel / overlay.line / overlay.phase（供 AI 观察）。
+ */
+@Composable
+private fun SwitchOverlay(state: LiveUiState) {
+    val rootModifier =
+        Modifier
+            .fillMaxSize()
+            .background(MyTvColors.scrim)
+            .uiNode(
+                id = "overlay.root",
+                role = "DIALOG",
+                text = { state.phase.label() },
+                focusable = false,
+            )
+    Box(modifier = rootModifier, contentAlignment = Alignment.Center) {
+        val cardModifier =
+            Modifier
+                .clip(RoundedCornerShape(MyTvRadius.lg))
+                .background(MyTvColors.surface)
+                .padding(horizontal = MyTvSpacing.xxxl, vertical = MyTvSpacing.xxl)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = cardModifier) {
             Text(
-                text = "错误 ${state.errorCode}：无可用线路，请重试或换源",
+                text = state.selectedChannelName ?: "",
+                style = MaterialTheme.typography.displaySmall,
+                color = MyTvColors.onSurface,
+                modifier =
+                    Modifier.uiNode(
+                        id = "overlay.channel",
+                        role = "TEXT",
+                        text = { state.selectedChannelName },
+                        focusable = false,
+                    ),
+            )
+            Text(
+                text = "线路 ${state.lineIndex}/${state.lineTotal}",
+                style = MaterialTheme.typography.titleMedium,
+                color = MyTvColors.onSurfaceMuted,
+                modifier =
+                    Modifier
+                        .padding(top = MyTvSpacing.sm)
+                        .uiNode(
+                            id = "overlay.line",
+                            role = "TEXT",
+                            text = { "线路 ${state.lineIndex}/${state.lineTotal}" },
+                            focusable = false,
+                        ),
+            )
+            Text(
+                text = "${state.phase.label()} · 第 ${state.attempt} 次尝试",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MyTvColors.primary,
+                modifier =
+                    Modifier
+                        .padding(top = MyTvSpacing.md)
+                        .uiNode(
+                            id = "overlay.phase",
+                            role = "TEXT",
+                            text = { "${state.phase.label()} · 第 ${state.attempt} 次尝试" },
+                            focusable = false,
+                        ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ErrorPanel(state: LiveUiState) {
+    val rootModifier =
+        Modifier
+            .fillMaxSize()
+            .background(MyTvColors.scrim)
+            .uiNode(
+                id = "error.root",
+                role = "ERROR_PAGE",
+                text = { state.errorCode },
+                focusable = false,
+            )
+    Box(modifier = rootModifier, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "${state.selectedChannelName ?: ""} 暂无可用线路",
+                style = MaterialTheme.typography.titleLarge,
+                color = MyTvColors.onSurface,
+            )
+            Text(
+                text = "错误码 ${state.errorCode} · 正在按退避策略重试",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MyTvColors.error,
-                modifier = Modifier.padding(top = MyTvSpacing.md),
+                modifier = Modifier.padding(top = MyTvSpacing.sm),
             )
-        } else if (state.overlayVisible) {
             Text(
-                text = "正在连接线路…（播放器适配在 P1-b 接入）",
-                style = MaterialTheme.typography.labelMedium,
+                text = "可用 AI：POST /v1/actions {\"action\":\"switchLine\"} 或左侧换台",
+                style = MaterialTheme.typography.labelSmall,
                 color = MyTvColors.onSurfaceMuted,
                 modifier = Modifier.padding(top = MyTvSpacing.md),
             )

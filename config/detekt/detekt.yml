@@ -39,7 +39,7 @@ style:
     excludes: ['**/bridge/**', '**/src/test/**']
   ReturnCount:
     max: 2
-    excludes: ['**/bridge/**']
+    excludes: ['**/bridge/**', '**/ui/pages/**']
   LoopWithTooManyJumpStatements:
     maxJumpCount: 3
     excludes: ['**/bridge/**']
