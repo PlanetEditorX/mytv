@@ -34,6 +34,7 @@ import com.mytv.core.live.SupervisorPhase
 import com.mytv.feature.live.LiveChannelSummary
 import com.mytv.feature.live.LiveUiState
 import com.mytv.tv.epg.EpgDemo
+import com.mytv.tv.epg.EpgHost
 import com.mytv.tv.live.LiveController
 import com.mytv.tv.ui.uiNode
 import com.mytv.ui.theme.MyTvColors
@@ -54,8 +55,10 @@ fun LivePage(
             nowMs = System.currentTimeMillis()
         }
     }
-    val epg = remember(state.channels, state.channels.size) { EpgDemo.build(state.channels, nowMs) }
-    val currentProgram = state.selectedChannelId?.let { epg.currentAt(it, nowMs) }
+    val realGuide = EpgHost.guide
+    val demoGuide = remember(state.channels.size) { EpgDemo.build(state.channels, nowMs) }
+    val guide = if (realGuide.size > 0) realGuide else demoGuide
+    val currentProgram = state.selectedChannelId?.let { guide.currentAt(it, nowMs) }
 
     val rootModifier =
         Modifier

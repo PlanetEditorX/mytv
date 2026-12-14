@@ -13,6 +13,7 @@ import com.mytv.core.plugins.PluginInstallResult
 import com.mytv.core.protocol.EventDto
 import com.mytv.core.protocol.ProtocolJson
 import com.mytv.feature.live.LiveSession
+import com.mytv.tv.epg.EpgHost
 import com.mytv.tv.live.LiveController
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.source.SourceRepository
@@ -143,6 +144,8 @@ class BridgeController(
             "setSource" -> doSetSource(args, startedAt)
             "resetSource" -> doResetSource(startedAt)
             "installPlugin" -> doInstallPlugin(args, startedAt)
+            "setEpg" -> doSetEpg(args, startedAt)
+            "resetEpg" -> doResetEpg(startedAt)
             "evalJs" -> doEvalJs(args)
             "pause" -> {
                 onMain { controller.pause() }
@@ -245,6 +248,29 @@ class BridgeController(
         } catch (error: Exception) {
             actionError(startedAt, "E_INTERNAL", error.message ?: "reset failed")
         }
+
+    private fun doSetEpg(
+        args: JsonObject?,
+        startedAt: Long,
+    ): BridgeResponse {
+        val url = args.arg("url")
+        if (url == null) {
+            return actionError(startedAt, "E_BAD_REQUEST", "missing args.url")
+        }
+        return try {
+            val count = EpgHost.refresh(url)
+            Log.i(TAG, "epg loaded: $count programmes from $url")
+            val took = System.currentTimeMillis() - startedAt
+            BridgeResponse.json("""{"ok":true,"tookMs":$took,"programmes":$count}""")
+        } catch (error: Exception) {
+            actionError(startedAt, "E_OFFLINE", error.message ?: "epg fetch failed")
+        }
+    }
+
+    private fun doResetEpg(startedAt: Long): BridgeResponse {
+        EpgHost.clear()
+        return actionOk(startedAt, true)
+    }
 
     private fun doInstallPlugin(
         args: JsonObject?,
