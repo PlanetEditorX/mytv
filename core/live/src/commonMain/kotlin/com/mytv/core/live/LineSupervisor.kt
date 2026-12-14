@@ -132,6 +132,20 @@ class LineSupervisor(
         return start(current, nowMs)
     }
 
+    /**
+     * 退避到点后的重试：保留失败计数（让退避继续升级），但不清空熔断。
+     * 与 start() 的区别是不重置 consecutiveFailures，避免「重试即满血」造成死循环。
+     */
+    fun retry(nowMs: Long): SupervisorOutput {
+        val lines = channel?.lines ?: return SupervisorOutput(SupervisorPhase.IDLE, SupervisorDecision.None)
+        val current = lines.firstOrNull { it.id == currentLineId && !statsOf(it.id).isBlacklisted(nowMs) }
+        val target = current ?: bestCandidate(nowMs, exclude = emptySet())
+        if (target == null) {
+            return noLineAvailable(nowMs, reason = null)
+        }
+        return play(target, nowMs, SupervisorPhase.PROBING)
+    }
+
     fun reset(nowMs: Long) {
         phase = SupervisorPhase.IDLE
         channel = null

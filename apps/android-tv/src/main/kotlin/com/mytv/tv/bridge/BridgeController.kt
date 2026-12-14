@@ -12,6 +12,7 @@ import com.mytv.core.live.SupervisorPhase
 import com.mytv.core.protocol.EventDto
 import com.mytv.core.protocol.ProtocolJson
 import com.mytv.feature.live.LiveSession
+import com.mytv.tv.live.LiveController
 import com.mytv.tv.ui.UiRegistry
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -24,6 +25,7 @@ import java.util.concurrent.TimeUnit
 class BridgeController(
     private val activity: ComponentActivity,
     private val session: LiveSession,
+    private val controller: LiveController,
 ) : BridgeApi {
     private val prefs = activity.getSharedPreferences("mytv_bridge", Context.MODE_PRIVATE)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -159,7 +161,7 @@ class BridgeController(
         if (channelId == null) {
             return actionError(startedAt, "E_NO_LINE_AVAILABLE", "no channel to play")
         }
-        onMain { session.selectChannel(channelId, System.currentTimeMillis()) }
+        onMain { controller.selectChannel(channelId) }
         return actionOk(startedAt, true)
     }
 
@@ -171,7 +173,7 @@ class BridgeController(
         if (lineId == null) {
             return actionError(startedAt, "E_BAD_REQUEST", "missing args.lineId")
         }
-        onMain { session.switchLine(lineId, System.currentTimeMillis()) }
+        onMain { controller.switchLine(lineId) }
         return actionOk(startedAt, true)
     }
 
@@ -185,7 +187,7 @@ class BridgeController(
         }
         if (nodeId.startsWith(CHANNEL_PREFIX)) {
             val channelId = nodeId.removePrefix(CHANNEL_PREFIX)
-            onMain { session.selectChannel(channelId, System.currentTimeMillis()) }
+            onMain { controller.selectChannel(channelId) }
             return actionOk(startedAt, true)
         }
         return actionOk(startedAt, dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER))
@@ -312,8 +314,11 @@ class BridgeController(
             append(",\"channelNumber\":null,\"lineId\":null")
             append(",\"lineIndex\":${state.lineIndex},\"lineTotal\":${state.lineTotal}")
             append(",\"playback\":\"${playbackOf(state.phase)}\"")
-            append(",\"positionMs\":0,\"bufferedMs\":0")
-            append(",\"resolution\":null,\"bitrateKbps\":null")
+            append(",\"positionMs\":${state.positionMs},\"bufferedMs\":${state.bufferedMs}")
+            val width = state.videoWidth
+            val height = state.videoHeight
+            val resolution = if (width != null && height != null) "{\"w\":$width,\"h\":$height}" else "null"
+            append(",\"resolution\":$resolution,\"bitrateKbps\":null")
             append(",\"errorCode\":${BridgeJson.str(state.errorCode)},\"errorMessage\":null}")
         }
     }

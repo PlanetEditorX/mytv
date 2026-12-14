@@ -26,6 +26,10 @@ data class LiveUiState(
     val overlayVisible: Boolean = false,
     val errorCode: String? = null,
     val attempt: Int = 0,
+    val positionMs: Long = 0,
+    val bufferedMs: Long = 0,
+    val videoWidth: Int? = null,
+    val videoHeight: Int? = null,
 )
 
 /**
@@ -105,6 +109,13 @@ class LiveSession(
         nowMs: Long,
         online: Boolean = true,
     ): SupervisorOutput {
+        uiState =
+            uiState.copy(
+                positionMs = facts.positionMs,
+                bufferedMs = facts.bufferedMs,
+                videoWidth = facts.width,
+                videoHeight = facts.height,
+            )
         val output = supervisor.onFacts(facts, nowMs, online)
         currentChannel?.let { apply(it, output, nowMs) }
         return output
@@ -112,6 +123,12 @@ class LiveSession(
 
     fun onNetworkRestored(nowMs: Long): SupervisorOutput {
         val output = supervisor.onNetworkRestored(nowMs)
+        currentChannel?.let { apply(it, output, nowMs) }
+        return output
+    }
+
+    fun retry(nowMs: Long): SupervisorOutput {
+        val output = supervisor.retry(nowMs)
         currentChannel?.let { apply(it, output, nowMs) }
         return output
     }

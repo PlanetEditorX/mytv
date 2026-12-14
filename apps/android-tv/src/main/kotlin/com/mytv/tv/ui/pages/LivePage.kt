@@ -31,8 +31,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.mytv.core.live.SupervisorPhase
 import com.mytv.feature.live.LiveChannelSummary
-import com.mytv.feature.live.LiveSession
 import com.mytv.feature.live.LiveUiState
+import com.mytv.tv.live.LiveController
 import com.mytv.tv.ui.uiNode
 import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvFocus
@@ -41,7 +41,7 @@ import com.mytv.ui.theme.MyTvSpacing
 
 @Composable
 fun LivePage(
-    session: LiveSession,
+    controller: LiveController,
     state: LiveUiState,
 ) {
     val rootModifier =
@@ -69,7 +69,7 @@ fun LivePage(
                     ChannelItem(
                         channel = channel,
                         selected = channel.id == state.selectedChannelId,
-                        onSelect = { session.selectChannel(channel.id, System.currentTimeMillis()) },
+                        onSelect = { controller.selectChannel(channel.id) },
                     )
                 }
             }

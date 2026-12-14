@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import com.mytv.feature.live.LiveSession
 import com.mytv.feature.live.LiveUiState
 import com.mytv.tv.bridge.BridgeController
+import com.mytv.tv.live.LiveController
 import com.mytv.tv.ui.pages.LivePage
 import com.mytv.tv.ui.pages.PluginsPage
 import com.mytv.tv.ui.pages.SettingsPage
@@ -27,6 +28,7 @@ import com.mytv.ui.theme.MyTvLayout
 @Composable
 fun AppShell(
     session: LiveSession,
+    controller: LiveController,
     bridge: BridgeController,
     modifier: Modifier = Modifier,
 ) {
@@ -48,7 +50,7 @@ fun AppShell(
         val contentModifier = Modifier.fillMaxSize().padding(MyTvLayout.safeArea)
         Box(modifier = contentModifier.semantics { contentDescription = "content.${section.id}" }) {
             when (section) {
-                NavSection.LIVE -> LivePage(session = session, state = liveState)
+                NavSection.LIVE -> LivePage(controller = controller, state = liveState)
                 NavSection.VOD -> VodPage()
                 NavSection.PLUGINS -> PluginsPage()
                 NavSection.SETTINGS -> SettingsPage(bridge = bridge)

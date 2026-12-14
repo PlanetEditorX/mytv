@@ -40,6 +40,7 @@ dependencies {
     implementation(project(":core:protocol"))
     implementation(project(":core:playlist"))
     implementation(project(":features:live"))
+    implementation(project(":platform:player-android"))
     implementation(project(":ui:theme"))
 
     implementation(libs.androidx.core.ktx)
