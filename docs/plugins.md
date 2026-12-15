@@ -49,8 +49,39 @@ EdDSAEngine(MessageDigest.getInstance("SHA-512")).run {
 }
 ```
 
+## 内置插件源码
+
+| 目录 | 说明 |
+|---|---|
+| `plugins/tvbox` | 展开 TVBox 配置（单仓/多仓 ≤3 层，跳过 spider/clan://），聚合 CMS 站点的推荐/搜索/详情/选集/播放；`main.js` 顶部 `DEFAULT_CONFIG` 需替换成自己的配置地址 |
+| `plugins/douban` | 豆瓣移动端推荐/搜索/详情（`m.douban.com/rexxar/api/v2`）；仅元数据，不提供播放 |
+| `plugins/demo-catalog` / `sample-content` / `netcheck` | 联调样例与网络探测 |
+
+真机实测（2026-12-15）：tvbox 的 search 118ms、detail 53ms、episodes 39ms、play 38ms（本地 CMS mock）；
+douban recommend 749ms / search 704ms / detail 399ms（真实豆瓣，返回 30 条）。
+
+## 插件市场 v1（签名索引 + 回滚）
+
+- 生成：`pack` 额外产出 `<id>-<version>.entry.json`（含包 sha256/size/contentHash）；
+  `mytv-plugin index <集合目录> --key <私钥> --base <下载前缀> --out <目录>` 汇总所有 `*.entry.json`，
+  每个 id 取最高版本，签名后写 `index.json`。
+- 索引格式：`{schemaVersion, generatedAt, plugins[], signature}`；签名载荷：
+  `mytv-market-v1\n1\n<generatedAt>\n<id>@<version>#<sha256>...`（按 id 排序）。
+- 客户端链路：`marketIndex` 验签查看 → `marketInstall` 下载并校验 `size + sha256` → `PluginInstaller`
+  再校验包内 `contentHash + Ed25519` → 落盘；旧版本保留在 `<id>/<version>/`。
+- 回滚：`rollbackPlugin` 把当前版本时间戳压到上一版本之前，`latestDir/list` 自动选回旧版本。
+
+真机实测（2026-12-15）：
+| 场景 | 结果 |
+|---|---|
+| `marketIndex`（2 条索引） | ok，846 ms |
+| 篡改 `generatedAt` 后 `marketIndex` | 拒绝：`E_MARKET_SIG` |
+| `marketInstall` tvbox 0.2.0 | ok，230 ms，`state.plugins` 版本变为 0.2.0 |
+| `rollbackPlugin` | ok，8 ms，版本回到 0.1.0，插件 search 仍正常（96 ms） |
+| 合法签名但 sha256 错误 | 拒绝：`E_MARKET_INTEGRITY` |
+
 ## 待办
 
 - 插件启停/卸载 UI（`PluginHost.setEnabled/uninstall` 已具备，页面未接）
-- 插件调用（把 `main.js` 跑在 QuickJS 上，需要 Promise 泵 + 宿主 HTTP 回调）
-- 插件市场/索引（签名 `index.json` + 回滚位）
+- 插件市场 UI（索引浏览/安装/回滚；当前仅 AI Bridge 动作）
+- 插件市场服务端（静态 index.json 已可用；缺审核/签名索引托管）

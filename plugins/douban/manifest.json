@@ -1,0 +1,14 @@
+{
+  "id": "com.mytv.douban",
+  "name": "豆瓣推荐",
+  "version": "0.1.0",
+  "apiVersion": "1",
+  "type": "content",
+  "description": "豆瓣移动端推荐 / 搜索 / 详情（仅元数据，不提供播放地址；播放需配合内容源插件）",
+  "capabilities": ["recommend", "search", "detail"],
+  "entry": "main.js",
+  "permissions": {
+    "network": ["m.douban.com"],
+    "cache": true
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "_doc": "main/backup 填写已获授权的直播源 URL（M3U/TXT）；为空时使用内置应急源 assets/demo.m3u",
+  "main": [],
+  "backup": []
+}

@@ -3,6 +3,8 @@ package com.mytv.tv.plugin
 import app.cash.quickjs.QuickJs
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.HttpURLConnection
@@ -58,7 +60,11 @@ class HttpHostBridge(
         connection.connectTimeout = TIMEOUT_MS
         connection.readTimeout = TIMEOUT_MS
         connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", USER_AGENT)
+        val headers = parseHeaders(headersJson)
+        if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+            connection.setRequestProperty("User-Agent", USER_AGENT)
+        }
+        headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
         return try {
             val status = connection.responseCode
             val stream = if (status in HTTP_OK_MIN..HTTP_OK_MAX) connection.inputStream else connection.errorStream
@@ -89,6 +95,22 @@ class HttpHostBridge(
         val element = runCatching { Json.parseToJsonElement(urlsJson) }.getOrNull() as? JsonArray ?: return emptyList()
         return element.mapNotNull { it.jsonPrimitive.contentOrNull }
     }
+
+    /** 插件传入的请求头（仅字符串值）；兼容部分插件传整套 init（带 headers 字段）。 */
+    private fun parseHeaders(headersJson: String): Map<String, String> {
+        val root = runCatching { Json.parseToJsonElement(headersJson) as? JsonObject }.getOrNull() ?: return emptyMap()
+        val obj = (root["headers"] as? JsonObject) ?: root
+        return obj.entries
+            .mapNotNull { (name, value) ->
+                val text = (value as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+                if (name.isBlank() || hasLineBreak(name) || hasLineBreak(text)) {
+                    return@mapNotNull null
+                }
+                name to text
+            }.toMap()
+    }
+
+    private fun hasLineBreak(text: String): Boolean = text.any { it == '\r' || it == '\n' }
 
     /** 转义控制字符（≤0x1F），否则二进制/文本体会产生非法 JSON。 */
     private fun escapeJson(raw: String): String {
@@ -271,7 +293,7 @@ class PluginRuntime(
             var ctx = {
               http: {
                 get: function (url, init) {
-                  var raw = __host.httpGet(String(url), JSON.stringify(init || {}));
+                  var raw = __host.httpGet(String(url), JSON.stringify((init && init.headers) || {}));
                   var res = JSON.parse(raw);
                   return {
                     status: res.status,

@@ -14,12 +14,27 @@
 | GET | `/v1/diagnostics/bundle` | 诊断包 zip（manifest/state/ui-tree/events/timeline/config/network） |
 | POST | `/v1/recipes/run` | 回放测试配方 |
 | GET | `/v1/stream` | WebSocket 实时流（日志/状态/事件） |
+| GET | `/admin` | 管理网页 v1（单文件 HTML；页面本身无鉴权，数据接口仍需 Bearer） |
 
 契约定义：
 
 - `core/protocol/openapi.yaml`（HTTP 语义）
 - `core/protocol/schema/*.json`（消息体）
 - `core/diagnostics/.../AiBridgeContract.kt`（Kotlin 侧路由常量与配对类型）
+
+## 管理网页 v1（`GET /admin`）
+
+设备内单文件页面（`assets/admin.html`，无构建步骤、无外部依赖），设置页会显示实际地址
+`http://<本机 IP>:8686/admin`。
+
+- 登录：粘贴 token（localStorage）或用电视设置页 6 位配对码换 token；
+- 概览：supervisor / live / 源数量 / 插件数量，频道按钮来自 `/v1/ui/tree`；
+- 直播源：多行 URL → `setSources`，回退内置源 → `resetSource`；
+- 插件：启停、卸载、回滚；市场索引 URL → `marketIndex` → `marketInstall`；
+- 诊断：下载 `/v1/diagnostics/bundle`、查看最近事件。
+
+安全：页面不内嵌 token，`/v1/*` 仍返回 401 除非带 Bearer；服务无 CORS 头，跨站请求无法携带
+Authorization。实测（2026-12-15）：页面 200 / 17KB，无 token 访问 `/v1/state` 返回 401。
 
 ## 安全默认值
 
@@ -74,6 +89,22 @@ curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <t
   -H 'content-type: application/json' -d '{"action":"tap","args":{"nodeId":"channel.hunan"}}'
 curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
   -H 'content-type: application/json' -d '{"action":"play","args":{"channelId":"cctv1"}}'
+
+# 4.1) 多源聚合：跨源按标准台名合并线路，重建成 央视/卫视/其他 三组
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' \
+  -d '{"action":"setSources","args":{"urls":["http://192.168.1.190:18080/a.m3u","http://192.168.1.190:18080/b.m3u"]}}'
+# 单个源仍可用 setSource；清空用 resetSource
+# 之后 /v1/state 会多出 "sources":["http://192.168.1.190:18080/a.m3u", ...]（已脱敏）
+
+# 4.2) 插件市场：验签索引 / 安装 / 回滚（/v1/state.plugins 可见版本）
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' -d '{"action":"marketIndex","args":{"url":"http://host/index.json"}}'
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' \
+  -d '{"action":"marketInstall","args":{"indexUrl":"http://host/index.json","id":"com.mytv.tvbox"}}'
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' -d '{"action":"rollbackPlugin","args":{"id":"com.mytv.tvbox"}}'
 
 # 5) 读事件（结构化）
 curl -s "http://192.168.1.11:8686/v1/events?sinceSeq=0&limit=20" \

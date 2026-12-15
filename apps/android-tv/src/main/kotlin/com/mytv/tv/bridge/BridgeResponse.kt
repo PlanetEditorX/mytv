@@ -9,6 +9,8 @@ data class BridgeResponse(
     companion object {
         fun json(body: String): BridgeResponse = BridgeResponse(200, "application/json; charset=utf-8", body)
 
+        fun html(body: String): BridgeResponse = BridgeResponse(200, "text/html; charset=utf-8", body)
+
         fun binary(
             contentType: String,
             bytes: ByteArray,

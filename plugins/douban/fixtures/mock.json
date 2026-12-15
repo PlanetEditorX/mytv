@@ -1,0 +1,59 @@
+{
+  "http": {
+    "https://m.douban.com/rexxar/api/v2/movie/recommend?start=0&count=30&sort=recommend": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "items": [
+          {
+            "id": "1292052",
+            "title": "肖申克的救赎",
+            "type": "movie",
+            "year": "1994",
+            "pic": { "normal": "https://img.example.com/a.jpg" },
+            "rating": { "value": 9.7 },
+            "card_subtitle": "1994 / 美国 / 剧情 犯罪"
+          }
+        ]
+      }
+    },
+    "https://m.douban.com/rexxar/api/v2/search/movie?q=%E6%B5%8B%E8%AF%95": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "items": [
+          {
+            "target_type": "movie",
+            "target": {
+              "id": "1292052",
+              "title": "测试条目",
+              "type": "movie",
+              "year": "1994",
+              "pic": { "normal": "https://img.example.com/a.jpg" },
+              "rating": { "value": 9.7 },
+              "card_subtitle": "1994 / 美国 / 剧情"
+            }
+          }
+        ]
+      }
+    },
+    "https://m.douban.com/rexxar/api/v2/movie/1292052": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "id": "1292052",
+        "title": "肖申克的救赎",
+        "type": "movie",
+        "year": "1994",
+        "intro": "<p>一场关于希望与自由的越狱故事。</p>",
+        "pic": { "normal": "https://img.example.com/a.jpg" },
+        "rating": { "value": 9.7 },
+        "card_subtitle": "1994 / 美国 / 剧情 犯罪",
+        "directors": [{ "name": "弗兰克·德拉邦特" }],
+        "actors": [{ "name": "蒂姆·罗宾斯" }],
+        "episodes_count": 0
+      }
+    }
+  },
+  "cache": {}
+}

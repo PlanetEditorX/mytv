@@ -139,6 +139,28 @@ class LineSupervisorTest {
     }
 
     @Test
+    fun retryProbesBlacklistedSoloLine() {
+        val single =
+            Channel(
+                id = ChannelId("solo"),
+                name = "Solo",
+                lines = listOf(line("only", Resolution(1920, 1080), priority = 1)),
+            )
+        val supervisor =
+            LineSupervisor(
+                config = SupervisorConfig(blacklistThreshold = 1, maxConsecutiveFailures = 99),
+                watchdogConfig = WatchdogConfig(),
+            )
+        supervisor.start(single, nowMs = 0)
+        supervisor.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 500)
+        assertTrue(supervisor.statsOf(LineId("only")).isBlacklisted(500))
+
+        val output = supervisor.retry(nowMs = 10_000)
+        assertTrue(output.decision is SupervisorDecision.Play)
+        assertEquals(SupervisorPhase.PROBING, output.phase)
+    }
+
+    @Test
     fun showsErrorWhenAllLinesBlacklisted() {
         val single =
             Channel(

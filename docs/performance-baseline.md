@@ -7,6 +7,7 @@
 | 指标 | 实测 | 采集方式 |
 |---|---|---|
 | M3U 解析 10,000 频道 | **90 ms**（约 9 µs/频道） | `:core:playlist:jvmTest --tests "*PerfTest"` |
+| 聚合合并 2 源 × 10,000 频道（含分组重建） | **63 ms** | `:core:playlist:jvmTest --tests "*AggregatePerfTest"` |
 | `LineSupervisor.onFacts`（每 500ms 一次） | **0.115 µs/op** | `:core:live:jvmTest --tests "*PerfTest"` |
 | `LineScorer.score` | **0.030 µs/op** | 同上 |
 

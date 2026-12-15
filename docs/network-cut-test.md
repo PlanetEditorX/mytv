@@ -53,6 +53,27 @@ tc qdisc del dev br-lan root
 | 进程存活 | 必须 | `adb shell pidof com.mytv.app` 有值 |
 | 用户可见 | 有遮挡/错误页 | `overlay.*` 或 `error.root` 节点存在 |
 
+## 自动化（已实现）
+
+| 工具 | 用途 | 前置条件 |
+|---|---|---|
+| `tools/soak/stream-cut.mjs` | 只阻断「直播源 host:port」，保留 adb/Bridge 控制通道，可全程轮询；推荐 | 设备 root；低延迟源（缓冲 <10s） |
+| `tools/soak/network-cut.mjs` | `ifconfig eth0 down/up` 整网断开 | 设备 root；断电期间失去 adb，靠恢复后读事件 |
+
+```bash
+# 直播源断流（12s），实测：检测 4.3s（从 stall 起算）/ 恢复 2.4s / 0.05 事件每秒
+MYTV_BRIDGE_URL=http://192.168.1.11:8686 MYTV_BRIDGE_TOKEN=<token> \
+  node tools/soak/stream-cut.mjs --serial 192.168.1.11:5555 \
+  --channel 直播测试 --block-host 192.168.1.190 --block-port 18082 --cut-seconds 12
+```
+
+判定口径：
+- 检测时延：低延迟源按 `watchdog.trigger.ts - (cutStart + bufferedMs)`；缓冲≈0 时按 `trigger.ts - cutStart`。
+- 恢复时延：`firstframe.ts - (cutStart + cutSeconds)`（即断流解除后到出画）。
+- 事件速率：窗口内 `live.error + live.line.switch.begin + live.watchdog.trigger` 条数 / max(60s, 窗口)。
+
+2026-12-15 真机结果（低延迟 HLS，缓冲 8s，cut 12s）：检测 **4.3s**、恢复 **2.4s**、事件速率 **0.05/s**、进程存活、单线路断流后能自愈。
+
 ## 影视（VOD）对应验证
 
 VOD 没有换源概念，期望行为是**原位重载**：
@@ -62,6 +83,6 @@ VOD 没有换源概念，期望行为是**原位重载**：
 3. 30s 冷却内最多重载 3 次，之后停止重试并保留进度
 4. 恢复网络后手动 `vodSeek` 到原位置即可继续
 
-## 自动化建议（P4）
+## 自动化建议（已落地）
 
-把上述步骤写成 `tools/ai-smoke/network-cut.mjs`：起播 → 触发断流（调用可编程交换机/路由 API）→ 轮询 state 断言 SLO → 恢复 → 输出报告。
+见上方「自动化（已实现）」。剩余：把 `stream-cut` 接入 CI（需要可 root 的测试机与可控源），以及 2h soak 定时任务。

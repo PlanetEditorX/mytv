@@ -7,8 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.mytv.core.diagnostics.DiagnosticsLog
 import com.mytv.core.plugins.InstalledPlugin
+import com.mytv.core.plugins.MarketLoadResult
 import com.mytv.core.plugins.PluginInstallResult
 import com.mytv.core.plugins.PluginInstaller
+import com.mytv.core.plugins.PluginMarket
 import com.mytv.core.protocol.EventLevel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -25,6 +27,7 @@ import java.net.URL
  */
 object PluginHost {
     private var installer: PluginInstaller? = null
+    private var market: PluginMarket? = null
     private var log: DiagnosticsLog? = null
 
     /** 变更计数：安装/卸载/启停后自增，供 Compose 刷新。 */
@@ -39,10 +42,38 @@ object PluginHost {
         if (installer != null) {
             return
         }
-        installer = PluginInstaller(context.applicationContext, loadTrustedKeys(context))
+        val created = PluginInstaller(context.applicationContext, loadTrustedKeys(context))
+        installer = created
+        market = PluginMarket(context.applicationContext, created)
     }
 
     fun list(): List<InstalledPlugin> = installer?.list() ?: emptyList()
+
+    fun versions(id: String): List<InstalledPlugin> = installer?.versions(id) ?: emptyList()
+
+    fun loadMarketIndex(indexUrl: String): MarketLoadResult =
+        market?.loadIndex(indexUrl) ?: MarketLoadResult.Failure("E_PLUGIN_FAILED", "market not initialized")
+
+    /** 从签名市场索引安装/升级插件（索引与包均验签）。 */
+    fun installFromMarket(
+        indexUrl: String,
+        id: String,
+    ): PluginInstallResult {
+        val result =
+            market?.install(indexUrl, id)
+                ?: PluginInstallResult.Failure("E_PLUGIN_FAILED", "market not initialized")
+        if (result is PluginInstallResult.Success) {
+            revision += 1
+        }
+        return result
+    }
+
+    /** 回滚到上一个版本；没有历史版本时返回 null。 */
+    fun rollbackPlugin(id: String): InstalledPlugin? {
+        val plugin = installer?.rollback(id) ?: return null
+        revision += 1
+        return plugin
+    }
 
     fun setEnabled(
         id: String,

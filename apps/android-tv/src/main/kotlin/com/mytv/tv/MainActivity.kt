@@ -1,5 +1,8 @@
 package com.mytv.tv
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -29,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var controller: LiveController
     private lateinit var vodController: VodController
     private lateinit var sourceRepository: SourceRepository
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,6 +57,7 @@ class MainActivity : ComponentActivity() {
             }
         controller = LiveController(session, player)
         vodController = VodController(this, player)
+        registerNetworkCallback()
 
         bridge = BridgeController(this, session, controller, vodController, sourceRepository)
         bridge.start()
@@ -74,14 +79,9 @@ class MainActivity : ComponentActivity() {
     /** 频道解析放到后台，避免拖慢首帧；先渲染壳，列表到位后自动刷新。 */
     private fun loadChannelsAsync() {
         thread(name = "source-initial") {
-            val saved = sourceRepository.savedSourceUrl()
             val channels =
                 runCatching {
-                    if (saved != null) {
-                        sourceRepository.fetchAndParse(saved)
-                    } else {
-                        sourceRepository.loadBuiltIn()
-                    }
+                    sourceRepository.loadStartup()
                 }.getOrElse {
                     Log.w(EVENT_TAG, "initial source failed: ${it.message}, fallback to built-in")
                     runCatching { sourceRepository.loadBuiltIn() }.getOrDefault(emptyList())
@@ -92,7 +92,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 网络恢复时立即让监督器重试当前线路，避免只能等退避（尤其单线路频道）。 */
+    private fun registerNetworkCallback() {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val callback =
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    runOnUiThread {
+                        if (::controller.isInitialized) {
+                            controller.onNetworkRestored()
+                        }
+                    }
+                }
+            }
+        runCatching { manager.registerDefaultNetworkCallback(callback) }
+        networkCallback = callback
+    }
+
     override fun onDestroy() {
+        networkCallback?.let { callback ->
+            val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            runCatching { manager?.unregisterNetworkCallback(callback) }
+        }
+        networkCallback = null
         bridge.stop()
         controller.release()
         super.onDestroy()

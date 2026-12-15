@@ -81,4 +81,11 @@ class LineScorerTest {
         assertTrue(stats.isBlacklisted(now))
         assertTrue(!stats.isBlacklisted(now + 600_001))
     }
+
+    @Test
+    fun recordSuccessClearsBlacklist() {
+        val stats = ReliabilityStats().recordFailure(nowMs = now, blacklistMs = 600_000)
+        assertTrue(stats.isBlacklisted(now))
+        assertTrue(!stats.recordSuccess().isBlacklisted(now))
+    }
 }

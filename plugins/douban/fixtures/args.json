@@ -1,0 +1,5 @@
+{
+  "search": { "keyword": "测试", "page": 1 },
+  "recommend": { "type": "movie", "page": 1 },
+  "detail": { "id": "movie:1292052" }
+}

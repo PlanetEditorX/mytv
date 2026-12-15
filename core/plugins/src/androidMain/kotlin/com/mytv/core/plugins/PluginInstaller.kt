@@ -165,6 +165,35 @@ class PluginInstaller(
         return versions.maxByOrNull { it.lastModified() }
     }
 
+    /** 已安装版本（按修改时间倒序，第一个即 latestDir）。 */
+    fun versions(id: String): List<InstalledPlugin> {
+        val dirs = File(root, id).listFiles()?.filter { it.isDirectory } ?: return emptyList()
+        return dirs.sortedByDescending { it.lastModified() }.mapNotNull { readMeta(it) }
+    }
+
+    /**
+     * 回滚到上一个版本：把当前版本的修改时间压到上一个版本之前，
+     * 再把上一个版本更新时间戳，[latestDir] / [list] 就会选回旧版本。
+     */
+    fun rollback(id: String): InstalledPlugin? {
+        val dirs = File(root, id).listFiles()?.filter { it.isDirectory } ?: return null
+        if (dirs.size < 2) {
+            return null
+        }
+        val sorted = dirs.sortedByDescending { it.lastModified() }
+        val previous = sorted[1]
+        val previousPlugin = readMeta(previous) ?: return null
+        sorted[0].setLastModified(previous.lastModified() - ROLLBACK_SHIFT_MS)
+        previous.setLastModified(System.currentTimeMillis())
+        return previousPlugin
+    }
+
+    /** 供市场索引验签复用（载荷与签名格式同 manifest 验签）。 */
+    fun verifyPayload(
+        payload: String,
+        signature: String,
+    ): Boolean = verify(payload, signature)
+
     /** manifest 里声明的网络白名单。 */
     fun allowedDomains(id: String): List<String> {
         val dir = latestDir(id) ?: return emptyList()
@@ -287,5 +316,6 @@ class PluginInstaller(
     companion object {
         private const val MANIFEST = "manifest.json"
         private const val META = "mytv-meta.json"
+        private const val ROLLBACK_SHIFT_MS = 1_000L
     }
 }

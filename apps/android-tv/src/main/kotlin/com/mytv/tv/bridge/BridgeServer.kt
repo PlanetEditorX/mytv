@@ -1,8 +1,7 @@
 package com.mytv.tv.bridge
 
 import android.util.Log
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -36,7 +35,13 @@ class BridgeServer(
                 while (running) {
                     val client = socket.accept()
                     thread(name = "mytv-bridge-conn", isDaemon = true) {
-                        handleClient(client)
+                        try {
+                            handleClient(client)
+                        } catch (error: Exception) {
+                            Log.w(TAG, "client connection error: ${error.message}")
+                        } finally {
+                            runCatching { client.close() }
+                        }
                     }
                 }
             } catch (error: SocketException) {
@@ -58,8 +63,8 @@ class BridgeServer(
     private fun handleClient(client: Socket) {
         client.use { socket ->
             socket.soTimeout = 5_000
-            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
-            val requestLine = reader.readLine() ?: return
+            val input = socket.getInputStream()
+            val requestLine = readAsciiLine(input) ?: return
             val parts = requestLine.split(" ")
             if (parts.size < 2) {
                 write(socket, BridgeResponse.error(400, "E_BAD_REQUEST", "malformed request line"))
@@ -70,7 +75,7 @@ class BridgeServer(
 
             val headers = mutableMapOf<String, String>()
             while (true) {
-                val line = reader.readLine() ?: break
+                val line = readAsciiLine(input) ?: break
                 if (line.isEmpty()) {
                     break
                 }
@@ -80,21 +85,11 @@ class BridgeServer(
                 }
             }
             val contentLength = headers["content-length"]?.toIntOrNull() ?: 0
-            val body =
-                if (contentLength > 0) {
-                    val buffer = CharArray(contentLength)
-                    var read = 0
-                    while (read < contentLength) {
-                        val count = reader.read(buffer, read, contentLength - read)
-                        if (count < 0) {
-                            break
-                        }
-                        read += count
-                    }
-                    String(buffer, 0, read)
-                } else {
-                    ""
-                }
+            if (contentLength > MAX_BODY_BYTES) {
+                write(socket, BridgeResponse.error(413, "E_BAD_REQUEST", "request body too large"))
+                return
+            }
+            val body = readBody(input, contentLength)
 
             if (!isPrivateOrLoopback(socket.inetAddress?.hostAddress)) {
                 write(socket, BridgeResponse.error(403, "E_UNAUTHORIZED", "LAN only"))
@@ -115,6 +110,45 @@ class BridgeServer(
                 }
             write(socket, response)
         }
+    }
+
+    /** 按字节读一行 HTTP 头（ASCII）：避免按字符读 body 时被多字节 UTF-8 卡住。 */
+    private fun readAsciiLine(input: InputStream): String? {
+        val out = StringBuilder()
+        while (true) {
+            val value = input.read()
+            if (value < 0) {
+                return if (out.isEmpty()) null else out.toString()
+            }
+            if (value == '\n'.code) {
+                return out.toString()
+            }
+            if (value != '\r'.code) {
+                out.append(value.toChar())
+            }
+            if (out.length > MAX_LINE_CHARS) {
+                error("request line too long")
+            }
+        }
+    }
+
+    private fun readBody(
+        input: InputStream,
+        length: Int,
+    ): String {
+        if (length <= 0) {
+            return ""
+        }
+        val buffer = ByteArray(length)
+        var read = 0
+        while (read < length) {
+            val count = input.read(buffer, read, length - read)
+            if (count < 0) {
+                break
+            }
+            read += count
+        }
+        return String(buffer, 0, read, Charsets.UTF_8)
     }
 
     private fun write(
@@ -144,6 +178,7 @@ class BridgeServer(
             401 -> "Unauthorized"
             403 -> "Forbidden"
             404 -> "Not Found"
+            413 -> "Payload Too Large"
             else -> "Error"
         }
 
@@ -180,5 +215,7 @@ class BridgeServer(
 
     companion object {
         private const val TAG = "MYTV_BRIDGE"
+        private const val MAX_BODY_BYTES = 64 * 1024
+        private const val MAX_LINE_CHARS = 8 * 1024
     }
 }

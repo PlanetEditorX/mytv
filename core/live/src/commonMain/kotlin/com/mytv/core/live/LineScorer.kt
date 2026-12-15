@@ -17,7 +17,11 @@ data class ReliabilityStats(
 
     fun isBlacklisted(nowMs: Long): Boolean = blacklistedUntilMs > nowMs
 
-    fun recordSuccess(): ReliabilityStats = copy(successCount = successCount + 1)
+    fun recordSuccess(): ReliabilityStats =
+        copy(
+            successCount = successCount + 1,
+            blacklistedUntilMs = 0,
+        )
 
     fun recordFailure(
         nowMs: Long,

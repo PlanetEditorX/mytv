@@ -1,0 +1,14 @@
+{
+  "id": "com.mytv.tvbox",
+  "name": "TVBox 内容源",
+  "version": "0.1.0",
+  "apiVersion": "1",
+  "type": "content",
+  "description": "展开 TVBox 配置（单仓/多仓，最多 3 层），跳过 spider/clan://，聚合 CMS 采集站的搜索、详情、选集与播放",
+  "capabilities": ["recommend", "search", "detail", "episodes", "play"],
+  "entry": "main.js",
+  "permissions": {
+    "network": ["*"],
+    "cache": true
+  }
+}

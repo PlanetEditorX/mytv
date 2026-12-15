@@ -22,9 +22,12 @@ import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.ui.UiRegistry
 import com.mytv.tv.vod.VodController
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -40,6 +43,21 @@ class BridgeController(
     private val prefs = activity.getSharedPreferences("mytv_bridge", Context.MODE_PRIVATE)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val json = Json { ignoreUnknownKeys = true }
+    private val sourceCommands =
+        SourceCommands(sourceRepository) { channels ->
+            onMain {
+                controller.reset()
+                session.load(channels)
+            }
+        }
+    private val diagnostics =
+        BridgeDiagnostics(activity, session, ::stateJson, ::uiTreeJson, ::encode, sourceCommands::describe)
+    private val marketActions = MarketActions()
+    private val adminHtml: String by lazy {
+        runCatching {
+            activity.assets.open(ADMIN_ASSET).bufferedReader().use { it.readText() }
+        }.getOrElse { "<html><body><h1>admin.html missing</h1></body></html>" }
+    }
     private var server: BridgeServer? = null
 
     val port: Int = AiBridgeDefaults.PORT
@@ -50,6 +68,19 @@ class BridgeController(
     fun currentToken(): String = prefs.getString(KEY_TOKEN, "") ?: ""
 
     fun isPaired(): Boolean = currentToken().isNotEmpty()
+
+    /** 本机局域网 IPv4，用于设置页展示管理网页地址。 */
+    fun localIp(): String =
+        runCatching {
+            NetworkInterface.getNetworkInterfaces()
+                .toList()
+                .flatMap { it.inetAddresses.toList() }
+                .filterIsInstance<Inet4Address>()
+                .firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
+                ?.hostAddress
+        }.getOrNull() ?: "<本机 IP>"
+
+    fun adminUrl(): String = "http://${localIp()}:$port/admin"
 
     fun start() {
         if (server != null) {
@@ -82,6 +113,9 @@ class BridgeController(
         if (method == "POST" && path == "/v1/pair") {
             return handlePair(body)
         }
+        if (method == "GET" && (path == "/admin" || path == "/admin/")) {
+            return BridgeResponse.html(adminHtml)
+        }
         if (!isAuthorized(token)) {
             return BridgeResponse.error(401, "E_UNAUTHORIZED", "pair first via POST /v1/pair")
         }
@@ -97,7 +131,7 @@ class BridgeController(
             return BridgeResponse.json(eventsJson(since, limit))
         }
         if (method == "GET" && path == "/v1/diagnostics/bundle") {
-            return BridgeResponse.binary("application/zip", diagnosticsBundle())
+            return BridgeResponse.binary("application/zip", diagnostics.bundle())
         }
         if (method == "POST" && path == "/v1/actions") {
             return handleAction(body, readonly)
@@ -147,8 +181,12 @@ class BridgeController(
             "tap" -> doTap(args, startedAt)
             "focus" -> doFocus(args, startedAt)
             "setSource" -> doSetSource(args, startedAt)
+            "setSources" -> doSetSources(args, startedAt)
             "resetSource" -> doResetSource(startedAt)
             "installPlugin" -> doInstallPlugin(args, startedAt)
+            "marketIndex" -> marketActions.index(args, startedAt)
+            "marketInstall" -> marketActions.install(args, startedAt)
+            "rollbackPlugin" -> marketActions.rollback(args, startedAt)
             "setEpg" -> doSetEpg(args, startedAt)
             "resetEpg" -> doResetEpg(startedAt)
             "evalJs" -> doEvalJs(args)
@@ -240,27 +278,39 @@ class BridgeController(
         if (url == null) {
             return actionError(startedAt, "E_BAD_REQUEST", "missing args.url")
         }
-        return try {
-            val channels = sourceRepository.fetchAndParse(url)
-            onMain {
-                controller.reset()
-                session.load(channels)
-            }
-            sourceRepository.rememberSource(url)
+        return applySources(listOf(url), startedAt)
+    }
+
+    /** 多源聚合：{"urls":["http://a.m3u","http://b.m3u"]} */
+    private fun doSetSources(
+        args: JsonObject?,
+        startedAt: Long,
+    ): BridgeResponse {
+        val urls =
+            (args?.get("urls") as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+        if (urls.isEmpty()) {
+            return actionError(startedAt, "E_BAD_REQUEST", "missing args.urls")
+        }
+        return applySources(urls, startedAt)
+    }
+
+    private fun applySources(
+        urls: List<String>,
+        startedAt: Long,
+    ): BridgeResponse =
+        try {
+            sourceCommands.apply(urls)
             actionOk(startedAt, true)
         } catch (error: Exception) {
             actionError(startedAt, "E_OFFLINE", error.message ?: "fetch failed")
         }
-    }
 
     private fun doResetSource(startedAt: Long): BridgeResponse =
         try {
-            val channels = sourceRepository.loadBuiltIn()
-            onMain {
-                controller.reset()
-                session.load(channels)
-            }
-            sourceRepository.rememberSource(null)
+            sourceCommands.reset()
             actionOk(startedAt, true)
         } catch (error: Exception) {
             actionError(startedAt, "E_INTERNAL", error.message ?: "reset failed")
@@ -537,10 +587,20 @@ class BridgeController(
             append(",\"blacklisted\":[],\"watchdog\":{\"armed\":true")
             append(",\"lastTickMs\":null,\"stallMs\":0}}")
             append(",\"live\":${liveJson(state.selectedChannelId != null)}")
-            append(",\"vod\":null,\"plugins\":[]")
+            append(",\"vod\":null,\"plugins\":${pluginsJson()}")
+            append(",\"sources\":${sourceCommands.sourcesJson()}")
             append(",\"errorCode\":${BridgeJson.str(state.errorCode)},\"errorMessage\":null}")
         }
     }
+
+    /** 已安装插件摘要（AI 用来确认安装/回滚结果） */
+    private fun pluginsJson(): String =
+        PluginHost.list().joinToString(prefix = "[", postfix = "]", separator = ",") { plugin ->
+            val id = BridgeJson.str(plugin.id)
+            val version = BridgeJson.str(plugin.version)
+            val enabled = BridgeJson.bool(plugin.enabled)
+            """{"id":$id,"version":$version,"enabled":$enabled,"state":"READY"}"""
+        }
 
     private fun liveJson(selected: Boolean): String {
         if (!selected) {
@@ -613,78 +673,12 @@ class BridgeController(
 
     private fun encode(event: EventDto): String = ProtocolJson.strict.encodeToString(EventDto.serializer(), event)
 
-    private fun diagnosticsBundle(): ByteArray {
-        val events = session.events(0, MAX_BUNDLE_EVENTS)
-        val files = linkedMapOf<String, ByteArray>()
-        files["state.json"] = stateJson().toByteArray(Charsets.UTF_8)
-        files["ui-tree.json"] = uiTreeJson().toByteArray(Charsets.UTF_8)
-        files["events.jsonl"] = events.joinToString("\n") { encode(it) }.toByteArray(Charsets.UTF_8)
-        files["timeline.json"] = timelineJson(events).toByteArray(Charsets.UTF_8)
-        files["config.redacted.json"] = configJson().toByteArray(Charsets.UTF_8)
-        files["network.json"] = NETWORK_JSON.toByteArray(Charsets.UTF_8)
-
-        val entries = files.entries.joinToString(",") { DiagnosticsBundle.fileEntry(it.key, it.value) }
-        val manifest = manifestJson(entries)
-        val all = LinkedHashMap<String, ByteArray>()
-        all["manifest.json"] = manifest.toByteArray(Charsets.UTF_8)
-        all.putAll(files)
-        return DiagnosticsBundle.zip(all)
-    }
-
-    private fun manifestJson(entries: String): String {
-        val packageInfo = activity.packageManager.getPackageInfo(activity.packageName, 0)
-        val metrics = activity.resources.displayMetrics
-        val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
-        val version = BridgeJson.str(packageInfo.versionName)
-        return buildString {
-            append("{\"ts\":${System.currentTimeMillis()}")
-            append(",\"app\":{\"version\":$version,\"buildType\":\"debug\",\"buildId\":\"dev\"}")
-            append(",\"device\":{\"model\":${BridgeJson.str(Build.MODEL)}")
-            append(",\"sdkInt\":${Build.VERSION.SDK_INT},\"abi\":${BridgeJson.str(abi)}")
-            append(",\"screen\":{\"w\":${metrics.widthPixels},\"h\":${metrics.heightPixels}")
-            append(",\"densityDpi\":${metrics.densityDpi}}")
-            append(",\"locale\":${BridgeJson.str(Locale.getDefault().toString())}}")
-            append(",\"files\":[$entries]}")
-        }
-    }
-
-    private fun timelineJson(events: List<EventDto>): String {
-        val lines =
-            events.filter { it.event.startsWith("live.") }.map { event ->
-                buildString {
-                    append("{\"ts\":${event.ts},\"event\":${BridgeJson.str(event.event)}")
-                    append(",\"channelId\":${BridgeJson.str(event.channelId)}")
-                    append(",\"lineId\":${BridgeJson.str(event.lineId)}")
-                    append(",\"cause\":${BridgeJson.str(event.cause)}")
-                    append(",\"errorCode\":${BridgeJson.str(event.errorCode)}}")
-                }
-            }
-        return lines.joinToString(prefix = "[", postfix = "]", separator = ",")
-    }
-
-    private fun configJson(): String {
-        val channels = session.state.channels
-        val samples =
-            channels.take(MAX_CONFIG_SAMPLES).joinToString(",") { channel ->
-                val id = BridgeJson.str(channel.id)
-                val name = BridgeJson.str(channel.name)
-                """{"id":$id,"name":$name,"lines":${channel.lineCount}}"""
-            }
-        return buildString {
-            append("{\"playlist\":{\"source\":\"assets/demo.m3u\",\"channels\":${channels.size}}")
-            append(",\"channels\":[$samples]")
-            append(",\"redaction\":\"url 仅保留 scheme+host+path；不含 token/配对码\"}")
-        }
-    }
-
     companion object {
         private const val TAG = "MYTV_BRIDGE"
         private const val KEY_CODE = "pairCode"
         private const val KEY_TOKEN = "token"
         private const val CHANNEL_PREFIX = "channel."
-        private const val MAX_BUNDLE_EVENTS = 500
-        private const val MAX_CONFIG_SAMPLES = 20
-        private const val NETWORK_JSON = "{\"online\":true,\"type\":\"unknown\",\"probes\":[]}"
+        private const val ADMIN_ASSET = "admin.html"
     }
 }
 

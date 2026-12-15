@@ -139,11 +139,23 @@ class LineSupervisor(
     fun retry(nowMs: Long): SupervisorOutput {
         val lines = channel?.lines ?: return SupervisorOutput(SupervisorPhase.IDLE, SupervisorDecision.None)
         val current = lines.firstOrNull { it.id == currentLineId && !statsOf(it.id).isBlacklisted(nowMs) }
-        val target = current ?: bestCandidate(nowMs, exclude = emptySet())
+        val target =
+            current
+                ?: bestCandidate(nowMs, exclude = emptySet())
+                ?: probeCandidate()
         if (target == null) {
             return noLineAvailable(nowMs, reason = null)
         }
         return play(target, nowMs, SupervisorPhase.PROBING)
+    }
+
+    /**
+     * 所有线路都在熔断期时的「探活」：选最早解禁的一条重试。
+     * 单线路频道如果一直跳过熔断线路，会连续 10 分钟无法恢复；探活把代价限制在退避间隔。
+     */
+    private fun probeCandidate(): Line? {
+        val lines = channel?.lines ?: return null
+        return lines.minByOrNull { statsOf(it.id).blacklistedUntilMs }
     }
 
     fun reset(nowMs: Long) {

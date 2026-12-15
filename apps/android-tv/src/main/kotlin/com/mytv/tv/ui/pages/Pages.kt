@@ -5,12 +5,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,8 +25,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.mytv.core.plugins.InstalledPlugin
 import com.mytv.tv.bridge.BridgeController
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.ui.uiNode
@@ -30,6 +36,7 @@ import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvFocus
 import com.mytv.ui.theme.MyTvRadius
 import com.mytv.ui.theme.MyTvSpacing
+import kotlinx.coroutines.delay
 
 @Composable
 fun PageScaffold(
@@ -77,6 +84,7 @@ private fun badgeModifier(): Modifier =
 fun PluginsPage() {
     val revision = PluginHost.revision
     val plugins = remember(revision) { PluginHost.list() }
+    val versionCounts = remember(revision) { plugins.associate { it.id to PluginHost.versions(it.id).size } }
 
     val rootModifier =
         Modifier
@@ -84,92 +92,171 @@ fun PluginsPage() {
             .semantics { contentDescription = "page.plugins" }
             .uiNode(id = "page.plugins", role = "PAGE", text = { "插件" }, focusable = false)
 
-    Column(
+    LazyColumn(
         modifier = rootModifier,
         verticalArrangement = Arrangement.spacedBy(MyTvSpacing.md),
+        contentPadding = PaddingValues(bottom = MyTvSpacing.xxl),
     ) {
-        Text(
-            text = "插件",
-            style = MaterialTheme.typography.displaySmall,
-            color = MyTvColors.onSurface,
-        )
-        Text(
-            text = "已安装 ${plugins.size} 个 · 仅接受 Ed25519 验签通过的 .tvp",
-            style = MaterialTheme.typography.labelMedium,
-            color = MyTvColors.onSurfaceMuted,
-        )
-        if (plugins.isEmpty()) {
+        item(key = "plugins.title") {
             Text(
-                text = "暂无插件。AI 可执行：POST /v1/actions {\"action\":\"installPlugin\",\"args\":{\"url\":\"<.tvp 地址>\"}}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MyTvColors.onSurfaceMuted,
-                modifier = Modifier.padding(top = MyTvSpacing.lg),
+                text = "插件",
+                style = MaterialTheme.typography.displaySmall,
+                color = MyTvColors.onSurface,
             )
-        } else {
-            plugins.forEach { plugin ->
-                PluginRow(
-                    plugin = plugin,
-                    onToggle = { PluginHost.setEnabled(plugin.id, !plugin.enabled) },
+        }
+        item(key = "plugins.subtitle") {
+            Text(
+                text = "已安装 ${plugins.size} 个 · 仅接受 Ed25519 验签通过的 .tvp",
+                style = MaterialTheme.typography.labelMedium,
+                color = MyTvColors.onSurfaceMuted,
+            )
+        }
+        if (plugins.isEmpty()) {
+            item(key = "plugins.empty") {
+                Text(
+                    text =
+                        "暂无插件。AI 可执行：POST /v1/actions " +
+                            "{\"action\":\"installPlugin\",\"args\":{\"url\":\"<.tvp 地址>\"}}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MyTvColors.onSurfaceMuted,
+                    modifier = Modifier.padding(top = MyTvSpacing.lg),
                 )
             }
-            Text(
-                text = "遥控器选中插件后按确定可启停；AI 可 uninstallPlugin 卸载",
-                style = MaterialTheme.typography.labelSmall,
-                color = MyTvColors.onSurfaceMuted,
-                modifier = Modifier.padding(top = MyTvSpacing.md),
+        }
+        items(items = plugins, key = { it.id }) { plugin ->
+            PluginRow(
+                plugin = plugin,
+                canRollback = (versionCounts[plugin.id] ?: 1) > 1,
+                onToggle = { PluginHost.setEnabled(plugin.id, !plugin.enabled) },
+                onRollback = { PluginHost.rollbackPlugin(plugin.id) },
+                onUninstall = { PluginHost.uninstall(plugin.id) },
             )
+        }
+        if (plugins.isNotEmpty()) {
+            item(key = "plugins.hint") {
+                Text(
+                    text = "方向键在操作间移动，确定执行；卸载需再次确认。管理网页见设置页。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MyTvColors.onSurfaceMuted,
+                    modifier = Modifier.padding(top = MyTvSpacing.md),
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun PluginRow(
-    plugin: com.mytv.core.plugins.InstalledPlugin,
+    plugin: InstalledPlugin,
+    canRollback: Boolean,
     onToggle: () -> Unit,
+    onRollback: () -> Unit,
+    onUninstall: () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(MyTvRadius.md)
-    val ring =
-        if (focused) {
-            Modifier.border(MyTvFocus.ringWidth, MyTvColors.focusRing, shape)
-        } else {
-            Modifier
+    var confirmUninstall by remember(plugin.id) { mutableStateOf(false) }
+    LaunchedEffect(confirmUninstall) {
+        if (confirmUninstall) {
+            delay(UNINSTALL_CONFIRM_MS)
+            confirmUninstall = false
         }
+    }
+    val shape = RoundedCornerShape(MyTvRadius.md)
     val modifier =
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (focused) MyTvColors.surfaceElevated else MyTvColors.surface)
-            .then(ring)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onToggle)
+            .background(MyTvColors.surface)
             .padding(horizontal = MyTvSpacing.lg, vertical = MyTvSpacing.md)
             .uiNode(
                 id = "plugin.${plugin.id}",
                 role = "LIST_ITEM",
                 text = { plugin.name },
-                focused = focused,
+                focusable = false,
             )
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = plugin.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MyTvColors.onSurface,
+                )
+                Text(
+                    text = "${plugin.id} · v${plugin.version}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MyTvColors.onSurfaceMuted,
+                )
+            }
             Text(
-                text = plugin.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = MyTvColors.onSurface,
-            )
-            Text(
-                text = "${plugin.id} · v${plugin.version}",
+                text = if (plugin.enabled) "已启用" else "已停用",
                 style = MaterialTheme.typography.labelSmall,
-                color = MyTvColors.onSurfaceMuted,
+                color = if (plugin.enabled) MyTvColors.success else MyTvColors.onSurfaceMuted,
             )
         }
-        Text(
-            text = if (plugin.enabled) "已启用" else "已停用",
-            style = MaterialTheme.typography.labelSmall,
-            color = if (plugin.enabled) MyTvColors.success else MyTvColors.onSurfaceMuted,
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
+            PluginChip(
+                label = if (plugin.enabled) "停用" else "启用",
+                nodeId = "plugin.${plugin.id}.toggle",
+                onClick = onToggle,
+            )
+            if (canRollback) {
+                PluginChip(
+                    label = "回滚到上一版",
+                    nodeId = "plugin.${plugin.id}.rollback",
+                    onClick = onRollback,
+                )
+            }
+            PluginChip(
+                label = if (confirmUninstall) "再按一次卸载" else "卸载",
+                nodeId = "plugin.${plugin.id}.uninstall",
+                danger = true,
+                onClick = {
+                    if (confirmUninstall) {
+                        onUninstall()
+                    } else {
+                        confirmUninstall = true
+                    }
+                },
+            )
+        }
     }
 }
+
+@Composable
+private fun PluginChip(
+    label: String,
+    nodeId: String,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(MyTvRadius.sm)
+    val borderColor = if (focused) MyTvColors.focusRing else MyTvColors.surfaceElevated
+    val textColor = if (danger) MyTvColors.error else MyTvColors.onSurface
+    val modifier =
+        Modifier
+            .clip(shape)
+            .background(if (focused) MyTvColors.surfaceElevated else MyTvColors.surface)
+            .border(if (focused) MyTvFocus.ringWidth else CHIP_BORDER, borderColor, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = MyTvSpacing.md, vertical = MyTvSpacing.sm)
+            .uiNode(
+                id = nodeId,
+                role = "BUTTON",
+                text = { label },
+                focused = focused,
+            )
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = textColor,
+        modifier = modifier,
+    )
+}
+
+private val CHIP_BORDER = 1.dp
+private const val UNINSTALL_CONFIRM_MS = 4_000L
 
 @Composable
 fun SettingsPage(
@@ -201,6 +288,18 @@ fun SettingsPage(
             text = "地址：http://<本机 IP>:${bridge.port}",
             style = MaterialTheme.typography.bodyMedium,
             color = MyTvColors.onSurfaceMuted,
+        )
+        Text(
+            text = "管理网页：${bridge.adminUrl()}（源 / 插件 / 诊断）",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MyTvColors.primary,
+            modifier =
+                Modifier.uiNode(
+                    id = "settings.admin",
+                    role = "TEXT",
+                    text = { bridge.adminUrl() },
+                    focusable = false,
+                ),
         )
         Text(
             text = "当前源：$sourceDescription",

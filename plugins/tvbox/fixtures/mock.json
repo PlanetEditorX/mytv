@@ -1,0 +1,104 @@
+{
+  "http": {
+    "https://box.example.com/config.json": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "urls": [{ "name": "子仓", "url": "https://box.example.com/child.json" }],
+        "lives": [{ "name": "直播线路", "type": 0, "url": "https://example.com/live.m3u" }]
+      }
+    },
+    "https://box.example.com/child.json": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "sites": [
+          {
+            "name": "示例CMS",
+            "api": "https://cms.example.com/api.php/provide/vod/",
+            "type": 0,
+            "searchable": 1
+          },
+          {
+            "name": "Spider站点",
+            "api": "https://cms.example.com/spider.json",
+            "type": 3
+          },
+          {
+            "name": "clan站点",
+            "api": "clan://spider"
+          }
+        ]
+      }
+    },
+    "https://cms.example.com/api.php/provide/vod/?ac=videolist&pg=1": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "list": [
+          {
+            "vod_id": 1001,
+            "vod_name": "测试电影",
+            "vod_pic": "https://img.example.com/1.jpg",
+            "vod_year": "2024",
+            "vod_remarks": "HD",
+            "vod_content": "<p>一段简介</p>",
+            "vod_play_url": "正片$https://cdn.example.com/1.m3u8#第2集$https://cdn.example.com/2.m3u8"
+          }
+        ]
+      }
+    },
+    "https://cms.example.com/api.php/provide/vod/?ac=videolist&wd=%E6%B5%8B%E8%AF%95&pg=1": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "list": [
+          {
+            "vod_id": 1001,
+            "vod_name": "测试电影",
+            "vod_pic": "https://img.example.com/1.jpg",
+            "vod_year": "2024",
+            "vod_remarks": "HD",
+            "vod_content": "<p>一段简介</p>",
+            "vod_play_url": "正片$https://cdn.example.com/1.m3u8#第2集$https://cdn.example.com/2.m3u8"
+          }
+        ]
+      }
+    },
+    "https://cms.example.com/api.php/provide/vod/?ac=detail&ids=1001": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "list": [
+          {
+            "vod_id": 1001,
+            "vod_name": "测试电影",
+            "vod_pic": "https://img.example.com/1.jpg",
+            "vod_year": "2024",
+            "vod_remarks": "HD",
+            "vod_content": "<p>一段简介</p>",
+            "vod_play_url": "正片$https://cdn.example.com/1.m3u8#第2集$https://cdn.example.com/2.m3u8"
+          }
+        ]
+      }
+    },
+    "https://cms.example.com/api.php/provide/vod/?ac=videolist&ids=1001": {
+      "status": 200,
+      "headers": { "content-type": "application/json" },
+      "body": {
+        "list": [
+          {
+            "vod_id": 1001,
+            "vod_name": "测试电影",
+            "vod_pic": "https://img.example.com/1.jpg",
+            "vod_year": "2024",
+            "vod_remarks": "HD",
+            "vod_content": "<p>一段简介</p>",
+            "vod_play_url": "正片$https://cdn.example.com/1.m3u8#第2集$https://cdn.example.com/2.m3u8"
+          }
+        ]
+      }
+    }
+  },
+  "cache": {}
+}

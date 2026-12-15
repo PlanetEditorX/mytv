@@ -1,0 +1,7 @@
+{
+  "search": { "keyword": "测试", "page": 1, "config": "https://box.example.com/config.json" },
+  "recommend": { "type": "movie", "page": 1, "config": "https://box.example.com/config.json" },
+  "detail": { "id": "https%3A%2F%2Fcms.example.com%2Fapi.php%2Fprovide%2Fvod%2F@1001" },
+  "episodes": { "id": "https%3A%2F%2Fcms.example.com%2Fapi.php%2Fprovide%2Fvod%2F@1001" },
+  "play": { "id": "https%3A%2F%2Fcms.example.com%2Fapi.php%2Fprovide%2Fvod%2F@1001", "episode": 2 }
+}
