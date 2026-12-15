@@ -99,7 +99,11 @@ object VodSearchService {
         }
         val raw =
             runCatching {
-                PluginHost.runPlugin(plugin.id, "search", """{"keyword":${JsonPrimitive(keyword)},"page":1}""")
+                PluginHost.runPlugin(
+                    plugin.id,
+                    "search",
+                    withConfig(plugin.id, """{"keyword":${JsonPrimitive(keyword)},"page":1}"""),
+                )
             }.getOrNull() ?: return emptyList()
         return parseHits(raw, plugin)
     }
@@ -107,7 +111,11 @@ object VodSearchService {
     fun recommend(plugin: InstalledPlugin): List<VodHit> {
         val raw =
             runCatching {
-                PluginHost.runPlugin(plugin.id, "recommend", """{"type":"all","page":1}""")
+                PluginHost.runPlugin(
+                    plugin.id,
+                    "recommend",
+                    withConfig(plugin.id, """{"type":"all","page":1}"""),
+                )
             }.getOrNull() ?: return emptyList()
         return parseHits(raw, plugin)
     }
@@ -119,7 +127,11 @@ object VodSearchService {
     ): VodHit? {
         val raw =
             runCatching {
-                PluginHost.runPlugin(plugin.id, "detail", """{"id":${JsonPrimitive(itemId)}}""")
+                PluginHost.runPlugin(
+                    plugin.id,
+                    "detail",
+                    withConfig(plugin.id, """{"id":${JsonPrimitive(itemId)}}"""),
+                )
             }.getOrNull() ?: return null
         val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
         val title = obj["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
@@ -141,7 +153,11 @@ object VodSearchService {
     ): VodEpisodeResult {
         val raw =
             runCatching {
-                PluginHost.runPlugin(pluginId, "episodes", """{"id":${JsonPrimitive(itemId)}}""")
+                PluginHost.runPlugin(
+                    pluginId,
+                    "episodes",
+                    withConfig(pluginId, """{"id":${JsonPrimitive(itemId)}}"""),
+                )
             }.getOrNull() ?: return VodEpisodeResult(emptyList())
         return parseEpisodes(raw)
     }
@@ -154,7 +170,9 @@ object VodSearchService {
     ): VodPlayResult? {
         val args =
             """{"id":${JsonPrimitive(itemId)},"episode":$episode,"line":$line}"""
-        val raw = runCatching { PluginHost.runPlugin(pluginId, "play", args) }.getOrNull() ?: return null
+        val raw =
+            runCatching { PluginHost.runPlugin(pluginId, "play", withConfig(pluginId, args)) }
+                .getOrNull() ?: return null
         val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
         val url = obj["url"]?.jsonPrimitive?.contentOrNull ?: return null
         val actualLine = obj["line"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: line
@@ -249,6 +267,18 @@ object VodSearchService {
     ): String {
         val normalized = title.trim().lowercase().replace(WHITESPACE, "")
         return normalized + "|" + (year?.toString() ?: "")
+    }
+
+    /** 已保存的插件 config（TVBox 配置地址）注入到调用参数。 */
+    private fun withConfig(
+        pluginId: String,
+        argsJson: String,
+    ): String {
+        val config = PluginHost.pluginConfig(pluginId) ?: return argsJson
+        val obj = runCatching { json.parseToJsonElement(argsJson).jsonObject }.getOrNull() ?: return argsJson
+        val fields = obj.toMutableMap()
+        fields["config"] = JsonPrimitive(config)
+        return JsonObject(fields).toString()
     }
 
     private fun parseEpisodeIndexes(array: JsonArray?): List<Int> {

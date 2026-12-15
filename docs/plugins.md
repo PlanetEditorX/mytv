@@ -53,7 +53,7 @@ EdDSAEngine(MessageDigest.getInstance("SHA-512")).run {
 
 | 目录 | 说明 |
 |---|---|
-| `plugins/tvbox` | 展开 TVBox 配置（单仓/多仓 ≤3 层，跳过 spider/clan://），聚合 CMS 站点的推荐/搜索/详情/选集/播放；`main.js` 顶部 `DEFAULT_CONFIG` 需替换成自己的配置地址。0.2.0 起 `episodes.lines` 返回全部 `vod_play_from` 分组，`play` 支持 `line` |
+| `plugins/tvbox` | 展开 TVBox 配置（单仓/多仓 ≤3 层，跳过 spider/clan://），聚合 CMS 站点的推荐/搜索/详情/选集/播放。配置地址用 `setPluginConfig` 持久化（无需改源码）；0.2.0 起 `episodes.lines` 返回全部 `vod_play_from` 分组，`play` 支持 `line` |
 | `plugins/douban` | 豆瓣移动端推荐/搜索/详情（`m.douban.com/rexxar/api/v2`）；仅元数据，不提供播放。0.2.0 起搜索走 `/search` 的 `subjects.items`（返回剧/影混合），旧 `/search/movie` 作为兜底 |
 | `plugins/demo-catalog` / `sample-content` / `netcheck` | 联调样例与网络探测 |
 
@@ -82,6 +82,11 @@ douban 0.2.0 `/search?q=matrix` 返回 3 条（仅 ASCII 关键词经 AI Bridge 
 | `marketInstall` tvbox 0.2.0 | ok，230 ms，`state.plugins` 版本变为 0.2.0 |
 | `rollbackPlugin` | ok，8 ms，版本回到 0.1.0，插件 search 仍正常（96 ms） |
 | 合法签名但 sha256 错误 | 拒绝：`E_MARKET_INTEGRITY` |
+
+## 同版本重装的坑
+
+同版本重复安装会保留多个 `<id>/<version>/` 目录；`list/versions` 按目录 mtime 选最新，mtime 相同可能选中旧目录（表现为「升到 0.2.0 但仍跑 0.1.0」）。
+升级插件时先 `uninstallPlugin` 再 `installPlugin`，或提升版本号。
 
 ## 待办
 

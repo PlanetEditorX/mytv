@@ -30,6 +30,7 @@ object PluginHost {
     private var installer: PluginInstaller? = null
     private var market: PluginMarket? = null
     private var log: DiagnosticsLog? = null
+    private var configPrefs: android.content.SharedPreferences? = null
     private val json = Json { ignoreUnknownKeys = true }
 
     /** 变更计数：安装/卸载/启停后自增，供 Compose 刷新。 */
@@ -41,6 +42,8 @@ object PluginHost {
         diagnostics: DiagnosticsLog? = null,
     ) {
         log = diagnostics
+        configPrefs =
+            context.applicationContext.getSharedPreferences(CONFIG_PREFS, Context.MODE_PRIVATE)
         if (installer != null) {
             return
         }
@@ -121,6 +124,28 @@ object PluginHost {
         val caps = capabilities(id)
         return caps.isEmpty() || caps.contains(capability)
     }
+
+    /** 插件参数（目前只有 config：TVBox 配置地址）。 */
+    fun pluginConfig(id: String): String? = configPrefs?.getString(configKey(id), null)?.takeIf { it.isNotBlank() }
+
+    fun setPluginConfig(
+        id: String,
+        config: String?,
+    ) {
+        val prefs = configPrefs ?: return
+        val editor = prefs.edit()
+        if (config.isNullOrBlank()) {
+            editor.remove(configKey(id))
+        } else {
+            editor.putString(configKey(id), config.trim())
+        }
+        editor.apply()
+        revision += 1
+    }
+
+    fun configuredPlugins(): List<InstalledPlugin> = list().filter { plugin -> pluginConfig(plugin.id) != null }
+
+    private fun configKey(id: String): String = "$id:config"
 
     /** 同步调用插件函数（阻塞，调用方必须在后台线程）。会写 plugin.invoke.* 事件。 */
     fun runPlugin(
@@ -245,6 +270,7 @@ object PluginHost {
     }
 
     private const val TAG = "MYTV_PLUGIN"
+    private const val CONFIG_PREFS = "mytv_plugin_config"
     private const val TRUSTED_KEYS_ASSET = "trusted-plugins.json"
     private const val TIMEOUT_MS = 15_000
     private const val HTTP_OK_MIN = 200

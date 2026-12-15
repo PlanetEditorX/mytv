@@ -15,17 +15,24 @@
 |---|---|
 | `vod.item.<itemId>` | 海报卡片 |
 | `vod.detail` | 详情标题 |
+| `vod.meta` | 年份/评分/来源 |
 | `vod.source.<pluginId>` | 来源插件（豆瓣/TVBox） |
 | `vod.line.<n>` | 线路（多线路换源） |
 | `vod.episode.<n>` | 选集按钮 |
 | `vod.searchField` | 跨插件搜索输入框 |
 | `vod.search` | 执行搜索 |
+| `vod.keyboard.toggle` / `vod.key.<字符>` | 遥控器屏幕键盘 |
+| `vod.status` | 页面状态（搜索/换源提示） |
+| `vod.progress` | 可聚焦进度条（左右键 ±30s） |
+| `vod.ctl.back/forward/pause/retry/nextLine` | 播放控制 |
 | `vod.playback` | 播放状态（`播放中：标题 03:12 / 30:00（从 01:20 续播）· 线路 2`） |
 | `vod.playResult` | 本次解析出的播放地址 |
 
 ## 搜索与多插件聚合
 
 - 顶部输入框 + 搜索按钮：向**所有已启用内容插件**并发 `search`，结果按「标题 + 年份」去重，卡片标注来源插件。
+- 遥控器输入：`屏幕键盘` 按钮打开 40 个按键（A-Z/0-9/空格/退格/搜索/关闭），方向键选择、OK 输入；外接键盘/系统 IME 仍可用。
+- TVBox 配置地址通过 `setPluginConfig` 持久化，搜索/推荐/选集/播放自动注入 `config`。
 - 豆瓣条目（`movie:xxx` / `tv:xxx`）选中后，自动用标题去可播放插件（`play` capability）找候选，来源 chips 可切换。
 - TVBox 条目选中后，反向用豆瓣 `search` + `detail` 补简介/评分。
 - 播放时 `state.vod` 记录实际使用的 `pluginId / itemId / line`。
@@ -65,10 +72,14 @@
 | 跨插件搜索 | `vodSearch matrix`：4 条来源（TVBox mock + 豆瓣 3 条），去重后 4 部，746ms |
 | 断线换线路 | 线路 A（404）播放 2.5s 后自动切线路 B，`resumeFromMs=140850`，继续播放 |
 | 线路解析 | `episodes` 返回 2 条线路；`play line=1/2` 分别命中 404/正常源，78ms/38ms |
+| 屏幕键盘 | `tap vod.key.M/A/T/R/I/X` → `vod.searchField=MATRIX` → 搜索 4 部 |
+| 豆瓣→可播放 | 搜索结果选「黑客帝国」→ 自动补 TVBox 来源 + 线路A/B + 选集 |
+| TVBox→豆瓣元数据 | 选 TVBox「MATRIX」→ `vod.meta=2026 年 · 评分 9.1 · 来源 TVBox 内容源` |
+| 进度条 | 聚焦 `vod.progress` 按右 → position 58.8s → 89.4s（+30s） |
 
 ## 已知限制
 
-- 遥控器 IME 在部分 TV 固件上不弹软键盘；`adb input text` 也无法注入 BasicTextField（真机实测），搜索可用 AI Bridge `vodSearch` 或外接键盘验证。
+- `adb shell input text` 无法注入 Compose BasicTextField；遥控器走屏幕键盘已验证（AI 可 `tap` 任意语义节点）。
 - 默认推荐只取一个插件（优先 demodb→tvbox→首个可播放插件），跨插件聚合出现在搜索与来源切换。
 
 ## 待办

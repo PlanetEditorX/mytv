@@ -32,6 +32,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -58,7 +63,7 @@ import kotlin.concurrent.thread
 private const val MS_PER_SECOND = 1_000L
 private const val SEEK_STEP_MS = 30_000L
 private val PROGRESS_WIDTH_DP = 240.dp
-private const val PERCENT = 100
+private val SEEK_HEIGHT_DP = 40.dp
 
 private val PROGRESS_HEIGHT_DP = 8.dp
 private const val SECONDS_PER_MINUTE = 60L
@@ -66,8 +71,6 @@ private const val GRID_WEIGHT = 1.4f
 private const val GRID_COLUMNS = 3
 private const val MAX_LINE_SWITCHES = 3
 private const val MAX_PLAYABLE_SOURCES = 8
-
-private fun progressText(f: Float): String = "${(f * PERCENT).toInt()}%"
 
 @Composable
 fun VodPage(controller: VodController) {
@@ -85,6 +88,7 @@ fun VodPage(controller: VodController) {
     var status by remember { mutableStateOf("加载中…") }
     var playingEpisode by remember { mutableStateOf(0) }
     var lineSwitchAttempts by remember { mutableStateOf(0) }
+    var keyboardVisible by remember { mutableStateOf(false) }
 
     val selected = items.firstOrNull { it.key == selectedKey }
     val episodes = lines.firstOrNull { it.index == activeLine }?.episodes ?: emptyList()
@@ -292,18 +296,46 @@ fun VodPage(controller: VodController) {
                 style = MaterialTheme.typography.displaySmall,
                 color = MyTvColors.onSurface,
             )
-            SearchField(
-                keyword = keyword,
-                onKeywordChange = { keyword = it },
-                onSearch = runSearch,
-            )
-            PlaybackControl(id = "vod.search", label = "搜索", onSelect = runSearch)
         }
         Text(
             text = "插件：${defaultPlugin?.name ?: "无"} · $status",
             style = MaterialTheme.typography.labelMedium,
             color = MyTvColors.onSurfaceMuted,
+            modifier =
+                Modifier.uiNode(
+                    id = "vod.status",
+                    role = "TEXT",
+                    text = { status },
+                    focusable = false,
+                ),
         )
+        if (keyboardVisible) {
+            KeyboardPanel(
+                keyword = keyword,
+                onAppend = { keyword += it },
+                onBackspace = { keyword = keyword.dropLast(1) },
+                onSearch = {
+                    keyboardVisible = false
+                    runSearch()
+                },
+                onClose = { keyboardVisible = false },
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+        ) {
+            PlaybackControl(
+                id = "vod.keyboard.toggle",
+                label = if (keyboardVisible) "收起键盘" else "屏幕键盘",
+                onSelect = { keyboardVisible = !keyboardVisible },
+            )
+            Text(
+                text = "遥控器搜索：屏幕键盘或外接键盘/IME",
+                style = MaterialTheme.typography.labelSmall,
+                color = MyTvColors.onSurfaceMuted,
+            )
+        }
         val playback = controller.state
         if (playback.url != null) {
             Row(
@@ -321,6 +353,11 @@ fun VodPage(controller: VodController) {
                             text = { playbackLine(playback) },
                             focusable = false,
                         ),
+                )
+                PlaybackControl(
+                    id = "vod.ctl.back",
+                    label = "-30s",
+                    onSelect = { controller.seekTo((playback.positionMs - SEEK_STEP_MS).coerceAtLeast(0)) },
                 )
                 PlaybackControl(
                     id = "vod.ctl.pause",
@@ -350,32 +387,66 @@ fun VodPage(controller: VodController) {
                         label = "重试",
                         onSelect = { controller.retry() },
                     )
+                    if (lines.size > 1) {
+                        PlaybackControl(
+                            id = "vod.ctl.nextLine",
+                            label = "下一条线路",
+                            onSelect = {
+                                val current = selected
+                                val source = activeSource
+                                val next = lines.firstOrNull { it.index == activeLine + 1 }
+                                if (current != null && source != null && next != null) {
+                                    activeLine = next.index
+                                    playEpisode(
+                                        current,
+                                        source,
+                                        playingEpisode.coerceAtLeast(1),
+                                        next.index,
+                                        controller.state.positionMs,
+                                        false,
+                                    )
+                                }
+                            },
+                        )
+                    }
                 }
-                ProgressBar(
-                    fraction =
-                        if (playback.durationMs > 0) {
-                            playback.positionMs.toFloat() / playback.durationMs
-                        } else {
-                            0f
-                        },
+                SeekBar(
+                    positionMs = playback.positionMs,
+                    durationMs = playback.durationMs,
+                    onSeek = { controller.seekTo(it) },
                 )
             }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.xl)) {
-            val gridModifier = Modifier.weight(GRID_WEIGHT).fillMaxSize()
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(GRID_COLUMNS),
-                modifier = gridModifier,
-                horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.md),
-                verticalArrangement = Arrangement.spacedBy(MyTvSpacing.md),
+            Column(
+                modifier = Modifier.weight(GRID_WEIGHT).fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
             ) {
-                items(items, key = { it.key }) { item ->
-                    PosterCard(
-                        item = item,
-                        selected = item.key == selectedKey,
-                        onSelect = { selectItem(item) },
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+                ) {
+                    SearchField(
+                        keyword = keyword,
+                        onKeywordChange = { keyword = it },
+                        onSearch = runSearch,
                     )
+                    PlaybackControl(id = "vod.search", label = "搜索", onSelect = runSearch)
+                }
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(GRID_COLUMNS),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(MyTvSpacing.md),
+                ) {
+                    items(items, key = { it.key }) { item ->
+                        PosterCard(
+                            item = item,
+                            selected = item.key == selectedKey,
+                            onSelect = { selectItem(item) },
+                        )
+                    }
                 }
             }
 
@@ -405,6 +476,13 @@ fun VodPage(controller: VodController) {
                         text = metaLine(current),
                         style = MaterialTheme.typography.labelMedium,
                         color = MyTvColors.onSurfaceMuted,
+                        modifier =
+                            Modifier.uiNode(
+                                id = "vod.meta",
+                                role = "TEXT",
+                                text = { metaLine(current) },
+                                focusable = false,
+                            ),
                     )
                     Text(
                         text = current.summary ?: "暂无简介",
@@ -539,6 +617,89 @@ private fun SearchField(
             }
         },
     )
+}
+
+@Composable
+private fun KeyboardPanel(
+    keyword: String,
+    onAppend: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onSearch: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(MyTvRadius.md))
+                .background(MyTvColors.surface)
+                .padding(MyTvSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(MyTvSpacing.xs),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (keyword.isEmpty()) "输入关键词（英文/数字）" else keyword,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (keyword.isEmpty()) MyTvColors.onSurfaceMuted else MyTvColors.onSurface,
+            )
+            Text(
+                text = " · 遥控器方向键选择，OK 输入",
+                style = MaterialTheme.typography.labelSmall,
+                color = MyTvColors.onSurfaceMuted,
+            )
+        }
+        KEY_ROWS.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.xs)) {
+                row.forEach { char ->
+                    KeyChip(
+                        label = char.toString(),
+                        nodeId = "vod.key.$char",
+                        onSelect = { onAppend(char.toString()) },
+                    )
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.xs)) {
+            KeyChip(label = "空格", nodeId = "vod.key.space", wide = true, onSelect = { onAppend(" ") })
+            KeyChip(label = "退格", nodeId = "vod.key.backspace", wide = true, onSelect = onBackspace)
+            KeyChip(label = "搜索", nodeId = "vod.key.search", wide = true, accent = true, onSelect = onSearch)
+            KeyChip(label = "关闭", nodeId = "vod.key.close", wide = true, onSelect = onClose)
+        }
+    }
+}
+
+@Composable
+private fun KeyChip(
+    label: String,
+    nodeId: String,
+    wide: Boolean = false,
+    accent: Boolean = false,
+    onSelect: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(MyTvRadius.sm)
+    val modifier =
+        Modifier
+            .width(if (wide) WIDE_KEY_WIDTH_DP else KEY_WIDTH_DP)
+            .height(KEY_HEIGHT_DP)
+            .clip(shape)
+            .background(if (accent) MyTvColors.primary else MyTvColors.surfaceElevated)
+            .then(
+                if (focused) {
+                    Modifier.border(MyTvFocus.ringWidth, MyTvColors.focusRing, shape)
+                } else {
+                    Modifier
+                },
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onSelect)
+            .uiNode(id = nodeId, role = "BUTTON", text = { label }, focused = focused)
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (accent) MyTvColors.onSurface else MyTvColors.onSurface,
+        )
+    }
 }
 
 @Composable
@@ -716,22 +877,62 @@ private fun SourceChip(
 }
 
 @Composable
-private fun ProgressBar(fraction: Float) {
-    val f = fraction.coerceIn(0f, 1f)
-    val trackModifier =
+private fun SeekBar(
+    positionMs: Long,
+    durationMs: Long,
+    onSeek: (Long) -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val fraction = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val label = "${formatMs(positionMs)} / ${formatMs(durationMs)}"
+    val shape = RoundedCornerShape(MyTvRadius.sm)
+    val modifier =
         Modifier
             .width(PROGRESS_WIDTH_DP)
-            .height(PROGRESS_HEIGHT_DP)
-            .clip(RoundedCornerShape(MyTvRadius.sm))
+            .height(SEEK_HEIGHT_DP)
+            .clip(shape)
             .background(MyTvColors.surfaceElevated)
-            .uiNode(id = "vod.progress", role = "PROGRESS", text = { progressText(f) }, focusable = false)
-    val filledModifier =
-        Modifier
-            .fillMaxWidth(f)
-            .height(PROGRESS_HEIGHT_DP)
-            .background(MyTvColors.primary)
-    Box(modifier = trackModifier) {
-        Box(modifier = filledModifier)
+            .then(
+                if (focused) {
+                    Modifier.border(MyTvFocus.ringWidth, MyTvColors.focusRing, shape)
+                } else {
+                    Modifier
+                },
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyUp) {
+                    return@onKeyEvent false
+                }
+                when (event.key) {
+                    Key.DirectionLeft -> {
+                        onSeek((positionMs - SEEK_STEP_MS).coerceAtLeast(0))
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        val max = if (durationMs > 0) durationMs else positionMs + SEEK_STEP_MS
+                        onSeek((positionMs + SEEK_STEP_MS).coerceAtMost(max))
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .clickable(onClick = {})
+            .uiNode(id = "vod.progress", role = "SLIDER", text = { label }, focused = focused)
+    Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth(fraction)
+                    .height(PROGRESS_HEIGHT_DP)
+                    .background(MyTvColors.primary),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MyTvColors.onSurface,
+            modifier = Modifier.padding(horizontal = MyTvSpacing.xs),
+        )
     }
 }
 
@@ -800,3 +1001,13 @@ private val SEARCH_WIDTH_DP = 360.dp
 private val SEARCH_HEIGHT_DP = 48.dp
 private val SEARCH_BORDER = 1.dp
 private val SEARCH_FONT_SIZE = 16.sp
+private val KEY_WIDTH_DP = 64.dp
+private val WIDE_KEY_WIDTH_DP = 96.dp
+private val KEY_HEIGHT_DP = 40.dp
+private val KEY_ROWS =
+    listOf(
+        "ABCDEFGHIJ",
+        "KLMNOPQRST",
+        "UVWXYZ0123",
+        "456789",
+    )

@@ -318,6 +318,45 @@ fun SettingsPage(
             style = MaterialTheme.typography.labelSmall,
             color = MyTvColors.onSurfaceMuted,
         )
+        val revision = PluginHost.revision
+        val configured = remember(revision) { PluginHost.configuredPlugins() }
+        Text(
+            text = "影视插件参数",
+            style = MaterialTheme.typography.titleMedium,
+            color = MyTvColors.onSurface,
+            modifier = Modifier.padding(top = MyTvSpacing.md),
+        )
+        if (configured.isEmpty()) {
+            Text(
+                text =
+                    "未配置内容源。AI：POST /v1/actions " +
+                        "{\"action\":\"setPluginConfig\",\"args\":" +
+                        "{\"id\":\"com.mytv.tvbox\",\"config\":\"<TVBox 配置 URL>\"}}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MyTvColors.onSurfaceMuted,
+            )
+        } else {
+            configured.forEach { plugin ->
+                val config = PluginHost.pluginConfig(plugin.id) ?: ""
+                Text(
+                    text = "${plugin.name}：$config",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MyTvColors.onSurfaceMuted,
+                    modifier =
+                        Modifier.uiNode(
+                            id = "settings.pluginConfig.${plugin.id}",
+                            role = "TEXT",
+                            text = { config },
+                            focusable = false,
+                        ),
+                )
+            }
+        }
+        Text(
+            text = "修改：POST /v1/actions {\"action\":\"setPluginConfig\",\"args\":{\"id\":\"...\",\"config\":\"...\"}}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MyTvColors.onSurfaceMuted,
+        )
         Text(
             text = if (bridge.isPaired()) "配对状态：已配对" else "配对码：${bridge.pairCode}",
             style = MaterialTheme.typography.bodyMedium,

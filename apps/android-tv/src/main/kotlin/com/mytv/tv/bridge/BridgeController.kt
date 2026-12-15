@@ -172,7 +172,7 @@ class BridgeController(
             return BridgeResponse.error(400, "E_BAD_REQUEST", "missing action")
         }
         val args = obj["args"] as? JsonObject
-        if (readonly && (action == "setConfig" || action == "installPlugin")) {
+        if (readonly && WRITE_ACTIONS.contains(action)) {
             return actionError(startedAt, "E_READONLY", "readonly mode")
         }
         return when (action) {
@@ -197,6 +197,7 @@ class BridgeController(
             "vodSearch" -> vodActions.search(args, startedAt)
             "vodPause" -> vodActions.pause(startedAt)
             "setPluginEnabled" -> doSetPluginEnabled(args, startedAt)
+            "setPluginConfig" -> doSetPluginConfig(args, startedAt)
             "uninstallPlugin" -> doUninstallPlugin(args, startedAt)
             "dumpPluginJs" -> doDumpPluginJs(args)
             "evalJsProbe" -> {
@@ -268,6 +269,11 @@ class BridgeController(
             val channelId = nodeId.removePrefix(CHANNEL_PREFIX)
             onMain { controller.selectChannel(channelId) }
             return actionOk(startedAt, true)
+        }
+        val entry = UiRegistry.snapshot().second.firstOrNull { it.id == nodeId }
+        if (entry != null) {
+            val center = entry.bounds.center
+            return actionOk(startedAt, BridgeInput.tap(activity, center.x, center.y))
         }
         return actionOk(startedAt, dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER))
     }
@@ -390,6 +396,19 @@ class BridgeController(
         }
         val enabled = args.arg("enabled")?.toBoolean() ?: true
         PluginHost.setEnabled(id, enabled)
+        return actionOk(startedAt, true)
+    }
+
+    /** 影视内容插件参数：{"id":"com.mytv.tvbox","config":"https://.../config.json"}；config 为空表示清除。 */
+    private fun doSetPluginConfig(
+        args: JsonObject?,
+        startedAt: Long,
+    ): BridgeResponse {
+        val id = args.arg("id")
+        if (id == null) {
+            return actionError(startedAt, "E_BAD_REQUEST", "missing args.id")
+        }
+        PluginHost.setPluginConfig(id, args.arg("config"))
         return actionOk(startedAt, true)
     }
 
@@ -558,7 +577,8 @@ class BridgeController(
             val id = BridgeJson.str(plugin.id)
             val version = BridgeJson.str(plugin.version)
             val enabled = BridgeJson.bool(plugin.enabled)
-            """{"id":$id,"version":$version,"enabled":$enabled,"state":"READY"}"""
+            val configured = BridgeJson.bool(PluginHost.pluginConfig(plugin.id) != null)
+            """{"id":$id,"version":$version,"enabled":$enabled,"configured":$configured,"state":"READY"}"""
         }
 
     /** 影视播放状态：实际使用的插件、条目与线路（回归断言用）。 */
@@ -656,6 +676,7 @@ class BridgeController(
         private const val KEY_TOKEN = "token"
         private const val CHANNEL_PREFIX = "channel."
         private const val ADMIN_ASSET = "admin.html"
+        private val WRITE_ACTIONS = setOf("setConfig", "setPluginConfig", "installPlugin")
     }
 }
 

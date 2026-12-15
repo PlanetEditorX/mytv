@@ -9,7 +9,7 @@
 | POST | `/v1/pair` | 配对换取 token（scope: readonly / control） |
 | GET | `/v1/state` | 全局状态快照 |
 | GET | `/v1/ui/tree?depth=visible\|full` | 语义 UI 树 |
-| POST | `/v1/actions` | 执行动作（key/tap/navigate/scroll/text/play/switchLine/setConfig/installPlugin/vodSearch/playVod/runRecipe/waitFor） |
+| POST | `/v1/actions` | 执行动作（key/tap/navigate/scroll/text/play/switchLine/setConfig/setPluginConfig/installPlugin/vodSearch/playVod/runRecipe/waitFor） |
 | GET | `/v1/events?sinceSeq=&limit=` | 结构化事件轮询 |
 | GET | `/v1/diagnostics/bundle` | 诊断包 zip（manifest/state/ui-tree/events/timeline/config/network） |
 | POST | `/v1/recipes/run` | 回放测试配方 |
@@ -104,7 +104,12 @@ curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <t
   -H 'content-type: application/json' \
   -d '{"action":"playVod","args":{"id":"<itemId>","episode":1,"pluginId":"com.mytv.tvbox","line":2}}'
 
-# 4.3) 插件市场：验签索引 / 安装 / 回滚（/v1/state.plugins 可见版本）
+# 4.3) 内容插件参数（TVBox 配置地址；清空传空串）
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' \
+  -d '{"action":"setPluginConfig","args":{"id":"com.mytv.tvbox","config":"http://host/config.json"}}'
+
+# 4.4) 插件市场：验签索引 / 安装 / 回滚（/v1/state.plugins 可见版本）
 curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
   -H 'content-type: application/json' -d '{"action":"marketIndex","args":{"url":"http://host/index.json"}}'
 curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
@@ -124,7 +129,7 @@ curl -s "http://192.168.1.11:8686/v1/events?sinceSeq=0&limit=20" \
 
 - 监听 `0.0.0.0:8686`，仅接受私网来源（10/172.16-31/192.168/loopback），否则 403。
 - 配对成功后**轮换配对码**；token 持久化在 `shared_prefs/mytv_bridge.xml`（debug 下可用 `run-as` 读取）。
-- `key` 动作走 `decorView.dispatchKeyEvent`，2 秒超时；`tap` 命中 `channel.*` 时直接切台，其余发送 DPAD_CENTER。
+- `key` 动作走 `decorView.dispatchKeyEvent`，2 秒超时；`tap` 命中 `channel.*` 时直接切台，其余按语义节点 `bounds` 注入触摸（任意 Compose 可点击节点，含屏幕键盘按键）。
 - 所有事件同时写 logcat：`adb logcat -s MYTV_EVENT`（JSON 单行，可直接喂给 AI）。
 - 未实现动作返回 `E_ACTION_UNSUPPORTED`（如 `screenshot`、`setConfig`、`installPlugin`）。
 
