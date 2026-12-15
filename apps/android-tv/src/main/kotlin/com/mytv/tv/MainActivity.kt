@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
         controller = LiveController(session, player)
         vodController = VodController(this, player)
 
-        bridge = BridgeController(this, session, controller, sourceRepository)
+        bridge = BridgeController(this, session, controller, vodController, sourceRepository)
         bridge.start()
 
         setContent {

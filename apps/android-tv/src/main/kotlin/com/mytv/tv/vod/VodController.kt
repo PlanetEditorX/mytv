@@ -35,12 +35,17 @@ class VodController(
     var state: VodPlaybackState by mutableStateOf(VodPlaybackState())
         private set
 
+    /** 播放自然结束时回调（用于自动连播）。 */
+    var onEnded: ((String, Int) -> Unit)? = null
+    private var endedReported = false
+
     fun play(
         url: String,
         title: String,
         key: String,
     ) {
         resumeKey = key
+        endedReported = false
         val saved = prefs.getLong(key, 0L)
         state =
             VodPlaybackState(
@@ -71,7 +76,25 @@ class VodController(
                 error = facts.lastError,
             )
         persistProgress()
+        detectEnded(facts)
         recoverIfStalled(facts)
+    }
+
+    private fun detectEnded(facts: PlaybackFacts) {
+        val duration = state.durationMs
+        if (duration <= 0 || endedReported) {
+            return
+        }
+        if (facts.positionMs >= duration - END_MARGIN_MS) {
+            endedReported = true
+            val key = resumeKey
+            if (key != null) {
+                val parts = key.split(':')
+                if (parts.size == VOD_KEY_PARTS) {
+                    onEnded?.invoke(parts[1], parts[2].toIntOrNull() ?: 1)
+                }
+            }
+        }
     }
 
     /** VOD 卡死自愈：同一 URL 回到当前进度重载，带冷却与次数上限。 */
@@ -127,6 +150,8 @@ class VodController(
 
     companion object {
         private const val FINISH_MARGIN_MS = 5_000L
+        private const val END_MARGIN_MS = 800L
+        private const val VOD_KEY_PARTS = 3
         private const val RELOAD_COOLDOWN_MS = 30_000L
         private const val MAX_RELOAD_ATTEMPTS = 3
     }

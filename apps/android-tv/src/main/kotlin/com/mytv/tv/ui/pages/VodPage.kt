@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +73,55 @@ fun VodPage(controller: VodController) {
     var episodes by remember { mutableStateOf<List<Int>>(emptyList()) }
     var playUrl by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("加载中…") }
+    var playingEpisode by remember { mutableStateOf(0) }
+
+    val playEpisode: (VodItem, Int) -> Unit = { item, index ->
+        val pluginId = plugin?.id
+        if (pluginId != null) {
+            playingEpisode = index
+            thread(name = "vod-play") {
+                val raw =
+                    runCatching {
+                        PluginHost.runPlugin(pluginId, "play", """{"id":"${item.id}","episode":$index}""")
+                    }.getOrNull()
+                val url = raw?.let { parsePlayUrl(it) }
+                if (url != null) {
+                    playUrl = url
+                    val key = "vod:${item.id}:$index"
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        controller.play(url, item.title, key)
+                    }
+                }
+            }
+        }
+    }
+
+    // 自动连播：本集播完（距结尾 0.8s）切下一集；剧集列表按需重新拉取，兼容 AI 直接 playVod。
+    DisposableEffect(controller) {
+        controller.onEnded = { itemId, episode ->
+            val item = items.firstOrNull { it.id == itemId } ?: VodItem(itemId, itemId, null, null)
+            val next = episode + 1
+            if (episodes.contains(next)) {
+                playEpisode(item, next)
+            } else {
+                val pluginId = plugin?.id
+                if (pluginId != null) {
+                    thread(name = "vod-next") {
+                        val raw =
+                            runCatching {
+                                PluginHost.runPlugin(pluginId, "episodes", """{"id":"$itemId"}""")
+                            }.getOrNull()
+                        val list = parseEpisodes(raw)
+                        if (list.contains(next)) {
+                            episodes = list
+                            playEpisode(item, next)
+                        }
+                    }
+                }
+            }
+        }
+        onDispose { controller.onEnded = null }
+    }
 
     LaunchedEffect(plugin?.id) {
         val id = plugin?.id
@@ -197,28 +247,7 @@ fun VodPage(controller: VodController) {
                             items(episodes) { index ->
                                 EpisodeChip(
                                     index = index,
-                                    onClick = {
-                                        val pluginId = plugin?.id ?: return@EpisodeChip
-                                        thread(name = "vod-play") {
-                                            val raw =
-                                                runCatching {
-                                                    PluginHost.runPlugin(
-                                                        pluginId,
-                                                        "play",
-                                                        """{"id":"${current.id}","episode":$index}""",
-                                                    )
-                                                }.getOrNull()
-                                            val url = raw?.let { parsePlayUrl(it) }
-                                            playUrl = url
-                                            if (url != null) {
-                                                val title = current.title
-                                                val key = "vod:${current.id}:$index"
-                                                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                                    controller.play(url, title, key)
-                                                }
-                                            }
-                                        }
-                                    },
+                                    onClick = { playEpisode(current, index) },
                                 )
                             }
                         }

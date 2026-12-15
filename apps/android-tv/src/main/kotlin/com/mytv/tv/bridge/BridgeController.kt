@@ -20,6 +20,7 @@ import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.plugin.PluginRuntime
 import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.ui.UiRegistry
+import com.mytv.tv.vod.VodController
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -33,6 +34,7 @@ class BridgeController(
     private val activity: ComponentActivity,
     private val session: LiveSession,
     private val controller: LiveController,
+    private val vodController: VodController,
     private val sourceRepository: SourceRepository,
 ) : BridgeApi {
     private val prefs = activity.getSharedPreferences("mytv_bridge", Context.MODE_PRIVATE)
@@ -151,6 +153,9 @@ class BridgeController(
             "resetEpg" -> doResetEpg(startedAt)
             "evalJs" -> doEvalJs(args)
             "runPlugin" -> doRunPlugin(args, startedAt)
+            "vodSeek" -> doVodSeek(args, startedAt)
+            "playVod" -> doPlayVod(args, startedAt)
+            "vodPause" -> doVodPause(startedAt)
             "setPluginEnabled" -> doSetPluginEnabled(args, startedAt)
             "uninstallPlugin" -> doUninstallPlugin(args, startedAt)
             "dumpPluginJs" -> doDumpPluginJs(args)
@@ -345,6 +350,49 @@ class BridgeController(
             return actionError(startedAt, "E_BAD_REQUEST", "missing args.id")
         }
         PluginHost.uninstall(id)
+        return actionOk(startedAt, true)
+    }
+
+    /** 直接播放影视条目：{"id":"a2","episode":1}（走内容插件 play，再交给 VOD 播放器）。 */
+    private fun doPlayVod(
+        args: JsonObject?,
+        startedAt: Long,
+    ): BridgeResponse {
+        val itemId = args.arg("id")
+        if (itemId == null) {
+            return actionError(startedAt, "E_BAD_REQUEST", "missing args.id")
+        }
+        val episode = args.arg("episode")?.toIntOrNull() ?: 1
+        val pluginId = args.arg("pluginId") ?: "com.mytv.demodb"
+        return try {
+            val raw = PluginHost.runPlugin(pluginId, "play", """{"id":"$itemId","episode":$episode}""")
+            val match = Regex("\"url\"\\s*:\\s*\"([^\"]+)\"").find(raw)
+            val url = match?.groupValues?.get(1)
+            if (url == null) {
+                return actionError(startedAt, "E_PLUGIN_FAILED", "plugin returned no url")
+            }
+            onMain { vodController.play(url, itemId, "vod:$itemId:$episode") }
+            val took = System.currentTimeMillis() - startedAt
+            BridgeResponse.json("""{"ok":true,"tookMs":$took,"url":"${BridgeJson.escape(url)}"}""")
+        } catch (error: Exception) {
+            actionError(startedAt, "E_PLUGIN_FAILED", error.message ?: "play failed")
+        }
+    }
+
+    private fun doVodSeek(
+        args: JsonObject?,
+        startedAt: Long,
+    ): BridgeResponse {
+        val ms = args.arg("ms")?.toLongOrNull()
+        if (ms == null) {
+            return actionError(startedAt, "E_BAD_REQUEST", "missing args.ms")
+        }
+        onMain { vodController.seekTo(ms) }
+        return actionOk(startedAt, true)
+    }
+
+    private fun doVodPause(startedAt: Long): BridgeResponse {
+        onMain { vodController.togglePause() }
         return actionOk(startedAt, true)
     }
 
