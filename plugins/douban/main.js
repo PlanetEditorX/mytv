@@ -44,7 +44,7 @@ export async function getJson(ctx, url) {
 }
 
 function itemKind(raw, fallback) {
-    const type = String(raw.type || "");
+    const type = String(raw.type || raw.target_type || "");
     if (type === "movie") {
         return "movie";
     }
@@ -107,9 +107,22 @@ export async function search(ctx, args) {
     if (!keyword) {
         return { items: [], hasMore: false };
     }
-    const url = BASE + "/search/movie?q=" + encodeURIComponent(keyword);
-    const items = await parseList(ctx, url, "movie");
-    return { items: items, hasMore: items.length >= PAGE_SIZE };
+    const data = await getJson(ctx, BASE + "/search?q=" + encodeURIComponent(keyword));
+    const subjects = data && data.subjects && Array.isArray(data.subjects.items) ? data.subjects.items : [];
+    const items = [];
+    for (let i = 0; i < subjects.length; i += 1) {
+        const element = subjects[i];
+        const raw = element && element.target ? element.target : element;
+        const item = toItem(raw, "tv");
+        if (item) {
+            items.push(item);
+        }
+    }
+    if (items.length > 0) {
+        return { items: items, hasMore: items.length >= PAGE_SIZE };
+    }
+    const fallback = await parseList(ctx, BASE + "/search/movie?q=" + encodeURIComponent(keyword), "movie");
+    return { items: fallback, hasMore: fallback.length >= PAGE_SIZE };
 }
 
 export async function detail(ctx, args) {

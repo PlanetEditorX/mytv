@@ -173,11 +173,10 @@ function toItem(site, raw) {
     };
 }
 
-function parseEpisodeList(raw) {
+function parseEpisodeGroup(raw) {
     const text = String(raw || "");
-    const group = text.split("$$$")[0] || "";
     const list = [];
-    group.split("#").forEach(function (part) {
+    text.split("#").forEach(function (part) {
         const piece = String(part || "").trim();
         if (!piece) {
             return;
@@ -197,6 +196,22 @@ function parseEpisodeList(raw) {
         });
     });
     return list;
+}
+
+/** vod_play_url 的每个 $$$ 分组是一条线路，vod_play_from 提供线路名。 */
+function parseLines(raw) {
+    const urls = String(raw.vod_play_url || "").split("$$$");
+    const names = String(raw.vod_play_from || "").split("$$$");
+    const lines = [];
+    for (let i = 0; i < urls.length; i += 1) {
+        const episodes = parseEpisodeGroup(urls[i]);
+        if (episodes.length === 0) {
+            continue;
+        }
+        const name = plainText(names[i] || "") || "线路 " + (lines.length + 1);
+        lines.push({ index: lines.length + 1, name: name, episodes: episodes });
+    }
+    return lines;
 }
 
 export async function fetchDetail(ctx, id) {
@@ -314,27 +329,44 @@ export async function detail(ctx, { id }) {
 export async function episodes(ctx, { id }) {
     const raw = await fetchDetail(ctx, id);
     if (!raw) {
-        return { episodes: [] };
+        return { episodes: [], lines: [] };
     }
-    return { episodes: parseEpisodeList(raw.vod_play_url) };
+    const lines = parseLines(raw);
+    const first = lines.length > 0 ? lines[0].episodes : [];
+    return {
+        episodes: first.map(function (ep) {
+            return { index: ep.index, title: ep.title, url: ep.url };
+        }),
+        lines: lines.map(function (line) {
+            return {
+                index: line.index,
+                name: line.name,
+                episodes: line.episodes.map(function (ep) {
+                    return { index: ep.index, title: ep.title, url: ep.url };
+                }),
+            };
+        }),
+    };
 }
 
-export async function play(ctx, { id, episode }) {
+export async function play(ctx, { id, episode, line }) {
     const index = Math.max(1, Number(episode) || 1);
-    const key = "tvbox:play:" + id + ":" + index;
+    const requestedLine = Math.max(1, Number(line) || 1);
+    const key = "tvbox:play:" + id + ":" + requestedLine + ":" + index;
     const cached = await ctx.cache.get(key);
     if (cached) {
-        return { url: cached };
+        return { url: cached, line: requestedLine };
     }
     const raw = await fetchDetail(ctx, id);
     if (!raw) {
         throw new Error("未找到条目：" + id);
     }
-    const list = parseEpisodeList(raw.vod_play_url);
-    if (list.length === 0) {
+    const lines = parseLines(raw);
+    if (lines.length === 0) {
         throw new Error("没有可用播放地址");
     }
-    const target = list[Math.min(index - 1, list.length - 1)];
+    const chosen = lines[Math.min(requestedLine - 1, lines.length - 1)];
+    const target = chosen.episodes[Math.min(index - 1, chosen.episodes.length - 1)];
     await ctx.cache.set(key, target.url);
-    return { url: target.url };
+    return { url: target.url, line: chosen.index, lineName: chosen.name };
 }

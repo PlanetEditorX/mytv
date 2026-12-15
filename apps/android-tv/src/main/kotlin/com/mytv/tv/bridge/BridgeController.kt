@@ -53,6 +53,7 @@ class BridgeController(
     private val diagnostics =
         BridgeDiagnostics(activity, session, ::stateJson, ::uiTreeJson, ::encode, sourceCommands::describe)
     private val marketActions = MarketActions()
+    private val vodActions = VodActions(vodController) { block -> onMain(block) }
     private val adminHtml: String by lazy {
         runCatching {
             activity.assets.open(ADMIN_ASSET).bufferedReader().use { it.readText() }
@@ -191,9 +192,10 @@ class BridgeController(
             "resetEpg" -> doResetEpg(startedAt)
             "evalJs" -> doEvalJs(args)
             "runPlugin" -> doRunPlugin(args, startedAt)
-            "vodSeek" -> doVodSeek(args, startedAt)
-            "playVod" -> doPlayVod(args, startedAt)
-            "vodPause" -> doVodPause(startedAt)
+            "vodSeek" -> vodActions.seek(args, startedAt)
+            "playVod" -> vodActions.play(args, startedAt)
+            "vodSearch" -> vodActions.search(args, startedAt)
+            "vodPause" -> vodActions.pause(startedAt)
             "setPluginEnabled" -> doSetPluginEnabled(args, startedAt)
             "uninstallPlugin" -> doUninstallPlugin(args, startedAt)
             "dumpPluginJs" -> doDumpPluginJs(args)
@@ -403,49 +405,6 @@ class BridgeController(
         return actionOk(startedAt, true)
     }
 
-    /** 直接播放影视条目：{"id":"a2","episode":1}（走内容插件 play，再交给 VOD 播放器）。 */
-    private fun doPlayVod(
-        args: JsonObject?,
-        startedAt: Long,
-    ): BridgeResponse {
-        val itemId = args.arg("id")
-        if (itemId == null) {
-            return actionError(startedAt, "E_BAD_REQUEST", "missing args.id")
-        }
-        val episode = args.arg("episode")?.toIntOrNull() ?: 1
-        val pluginId = args.arg("pluginId") ?: "com.mytv.demodb"
-        return try {
-            val raw = PluginHost.runPlugin(pluginId, "play", """{"id":"$itemId","episode":$episode}""")
-            val match = Regex("\"url\"\\s*:\\s*\"([^\"]+)\"").find(raw)
-            val url = match?.groupValues?.get(1)
-            if (url == null) {
-                return actionError(startedAt, "E_PLUGIN_FAILED", "plugin returned no url")
-            }
-            onMain { vodController.play(url, itemId, "vod:$itemId:$episode") }
-            val took = System.currentTimeMillis() - startedAt
-            BridgeResponse.json("""{"ok":true,"tookMs":$took,"url":"${BridgeJson.escape(url)}"}""")
-        } catch (error: Exception) {
-            actionError(startedAt, "E_PLUGIN_FAILED", error.message ?: "play failed")
-        }
-    }
-
-    private fun doVodSeek(
-        args: JsonObject?,
-        startedAt: Long,
-    ): BridgeResponse {
-        val ms = args.arg("ms")?.toLongOrNull()
-        if (ms == null) {
-            return actionError(startedAt, "E_BAD_REQUEST", "missing args.ms")
-        }
-        onMain { vodController.seekTo(ms) }
-        return actionOk(startedAt, true)
-    }
-
-    private fun doVodPause(startedAt: Long): BridgeResponse {
-        onMain { vodController.togglePause() }
-        return actionOk(startedAt, true)
-    }
-
     private fun doRunPlugin(
         args: JsonObject?,
         startedAt: Long,
@@ -587,7 +546,7 @@ class BridgeController(
             append(",\"blacklisted\":[],\"watchdog\":{\"armed\":true")
             append(",\"lastTickMs\":null,\"stallMs\":0}}")
             append(",\"live\":${liveJson(state.selectedChannelId != null)}")
-            append(",\"vod\":null,\"plugins\":${pluginsJson()}")
+            append(",\"vod\":${vodJson()},\"plugins\":${pluginsJson()}")
             append(",\"sources\":${sourceCommands.sourcesJson()}")
             append(",\"errorCode\":${BridgeJson.str(state.errorCode)},\"errorMessage\":null}")
         }
@@ -601,6 +560,24 @@ class BridgeController(
             val enabled = BridgeJson.bool(plugin.enabled)
             """{"id":$id,"version":$version,"enabled":$enabled,"state":"READY"}"""
         }
+
+    /** 影视播放状态：实际使用的插件、条目与线路（回归断言用）。 */
+    private fun vodJson(): String {
+        val vod = vodController.state
+        if (vod.url == null) {
+            return "null"
+        }
+        return buildString {
+            append("{\"title\":${BridgeJson.str(vod.title)}")
+            append(",\"pluginId\":${BridgeJson.str(vod.pluginId)}")
+            append(",\"itemId\":${BridgeJson.str(vod.itemId)}")
+            append(",\"line\":${vod.line}")
+            append(",\"positionMs\":${vod.positionMs},\"durationMs\":${vod.durationMs}")
+            append(",\"playing\":${BridgeJson.bool(vod.playing)}")
+            append(",\"resumeFromMs\":${vod.resumeFromMs}")
+            append(",\"error\":${BridgeJson.str(vod.error)}}")
+        }
+    }
 
     private fun liveJson(selected: Boolean): String {
         if (!selected) {

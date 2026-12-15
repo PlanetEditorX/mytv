@@ -53,12 +53,15 @@ EdDSAEngine(MessageDigest.getInstance("SHA-512")).run {
 
 | 目录 | 说明 |
 |---|---|
-| `plugins/tvbox` | 展开 TVBox 配置（单仓/多仓 ≤3 层，跳过 spider/clan://），聚合 CMS 站点的推荐/搜索/详情/选集/播放；`main.js` 顶部 `DEFAULT_CONFIG` 需替换成自己的配置地址 |
-| `plugins/douban` | 豆瓣移动端推荐/搜索/详情（`m.douban.com/rexxar/api/v2`）；仅元数据，不提供播放 |
+| `plugins/tvbox` | 展开 TVBox 配置（单仓/多仓 ≤3 层，跳过 spider/clan://），聚合 CMS 站点的推荐/搜索/详情/选集/播放；`main.js` 顶部 `DEFAULT_CONFIG` 需替换成自己的配置地址。0.2.0 起 `episodes.lines` 返回全部 `vod_play_from` 分组，`play` 支持 `line` |
+| `plugins/douban` | 豆瓣移动端推荐/搜索/详情（`m.douban.com/rexxar/api/v2`）；仅元数据，不提供播放。0.2.0 起搜索走 `/search` 的 `subjects.items`（返回剧/影混合），旧 `/search/movie` 作为兜底 |
 | `plugins/demo-catalog` / `sample-content` / `netcheck` | 联调样例与网络探测 |
 
 真机实测（2026-12-15）：tvbox 的 search 118ms、detail 53ms、episodes 39ms、play 38ms（本地 CMS mock）；
 douban recommend 749ms / search 704ms / detail 399ms（真实豆瓣，返回 30 条）。
+
+2026-12-16 多线路实测：tvbox 0.2.0 `episodes` 返回 2 条线路；`play line=1` 78ms、`line=2` 38ms。
+douban 0.2.0 `/search?q=matrix` 返回 3 条（仅 ASCII 关键词经 AI Bridge 验证；中文经 curl 直连正常）。
 
 ## 插件市场 v1（签名索引 + 回滚）
 

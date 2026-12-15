@@ -18,6 +18,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -31,32 +34,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.mytv.core.plugins.InstalledPlugin
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.ui.uiNode
 import com.mytv.tv.vod.VodController
+import com.mytv.tv.vod.VodItem
+import com.mytv.tv.vod.VodLine
+import com.mytv.tv.vod.VodPlayMeta
+import com.mytv.tv.vod.VodSearchService
+import com.mytv.tv.vod.VodSource
 import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvFocus
 import com.mytv.ui.theme.MyTvRadius
 import com.mytv.ui.theme.MyTvSpacing
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlin.concurrent.thread
-
-private data class VodItem(
-    val id: String,
-    val title: String,
-    val year: Int?,
-    val summary: String?,
-)
-
-private val json = Json { ignoreUnknownKeys = true }
 
 private const val MS_PER_SECOND = 1_000L
 private const val SEEK_STEP_MS = 30_000L
@@ -67,6 +64,8 @@ private val PROGRESS_HEIGHT_DP = 8.dp
 private const val SECONDS_PER_MINUTE = 60L
 private const val GRID_WEIGHT = 1.4f
 private const val GRID_COLUMNS = 3
+private const val MAX_LINE_SWITCHES = 3
+private const val MAX_PLAYABLE_SOURCES = 8
 
 private fun progressText(f: Float): String = "${(f * PERCENT).toInt()}%"
 
@@ -74,32 +73,151 @@ private fun progressText(f: Float): String = "${(f * PERCENT).toInt()}%"
 fun VodPage(controller: VodController) {
     val revision = PluginHost.revision
     val enabledPlugins = remember(revision) { PluginHost.list().filter { it.enabled } }
-    val plugin = enabledPlugins.firstOrNull { it.id.contains("demodb") } ?: enabledPlugins.firstOrNull()
+    val defaultPlugin = remember(revision) { pickDefaultPlugin(enabledPlugins) }
 
+    var keyword by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<VodItem>>(emptyList()) }
-    var selected by remember { mutableStateOf<VodItem?>(null) }
-    var episodes by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var selectedKey by remember { mutableStateOf<String?>(null) }
+    var activeSource by remember { mutableStateOf<VodSource?>(null) }
+    var lines by remember { mutableStateOf<List<VodLine>>(emptyList()) }
+    var activeLine by remember { mutableStateOf(0) }
     var playUrl by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("加载中…") }
     var playingEpisode by remember { mutableStateOf(0) }
+    var lineSwitchAttempts by remember { mutableStateOf(0) }
 
-    val playEpisode: (VodItem, Int) -> Unit = { item, index ->
-        val pluginId = plugin?.id
-        if (pluginId != null) {
-            playingEpisode = index
-            thread(name = "vod-play") {
-                val raw =
-                    runCatching {
-                        PluginHost.runPlugin(pluginId, "play", """{"id":"${item.id}","episode":$index}""")
-                    }.getOrNull()
-                val url = raw?.let { parsePlayUrl(it) }
-                if (url != null) {
-                    playUrl = url
-                    val key = "vod:${item.id}:$index"
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        controller.play(url, item.title, key)
+    val selected = items.firstOrNull { it.key == selectedKey }
+    val episodes = lines.firstOrNull { it.index == activeLine }?.episodes ?: emptyList()
+
+    val postPlay: (String, String, String, String, String, Int, Long?) -> Unit =
+        { url, title, key, pluginId, itemId, line, startAt ->
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                controller.play(url, title, key, VodPlayMeta(pluginId, itemId, line), startAt)
+            }
+        }
+
+    val loadEpisodes: (VodItem, VodSource) -> Unit = { item, source ->
+        if (source.playable) {
+            thread(name = "vod-episodes") {
+                val result = VodSearchService.episodes(source.pluginId, source.itemId)
+                if (selectedKey == item.key && activeSource?.itemId == source.itemId) {
+                    lines = result.lines
+                    activeLine = result.lines.firstOrNull()?.index ?: 0
+                }
+            }
+        }
+    }
+
+    val playEpisode: (VodItem, VodSource, Int, Int, Long?, Boolean) -> Unit =
+        { item, source, episode, line, startAt, resetAttempts ->
+            if (!source.playable) {
+                status = "该来源仅提供元数据，无法播放"
+            } else {
+                playingEpisode = episode
+                if (resetAttempts) {
+                    lineSwitchAttempts = 0
+                }
+                thread(name = "vod-play") {
+                    val result = VodSearchService.play(source.pluginId, source.itemId, episode, line)
+                    if (result == null) {
+                        status = "播放地址解析失败"
+                    } else {
+                        playUrl = result.url
+                        if (result.line != activeLine) {
+                            activeLine = result.line
+                        }
+                        val key = "vod:${source.itemId}:$episode"
+                        postPlay(
+                            result.url,
+                            item.title,
+                            key,
+                            source.pluginId,
+                            source.itemId,
+                            result.line,
+                            startAt,
+                        )
                     }
                 }
+            }
+        }
+
+    val findPlayable: (VodItem) -> Unit = { item ->
+        status = "用「${item.title}」查找可播放来源…"
+        thread(name = "vod-find-playable") {
+            val hits =
+                VodSearchService
+                    .searchPlayable(item.title)
+                    .filter { titleMatches(item.title, it.title) }
+                    .take(MAX_PLAYABLE_SOURCES)
+            val extra =
+                hits.map { VodSource(it.pluginId, it.pluginName, it.itemId, it.playable) }
+                    .distinctBy { it.pluginId + "|" + it.itemId }
+            val merged = (item.sources + extra).distinctBy { it.pluginId + "|" + it.itemId }
+            val updated = item.copy(sources = merged)
+            items = items.map { if (it.key == item.key) updated else it }
+            if (selectedKey == item.key) {
+                val playable = extra.firstOrNull()
+                if (playable == null) {
+                    status = "未找到可播放来源"
+                } else {
+                    activeSource = playable
+                    status = "找到 ${extra.size} 个可播放来源"
+                    loadEpisodes(updated, playable)
+                }
+            }
+        }
+    }
+
+    val enrichFromDouban: (VodItem) -> Unit = { item ->
+        val douban = enabledPlugins.firstOrNull { it.id.contains("douban") }
+        if (douban != null && (item.summary == null || item.rating == null)) {
+            thread(name = "vod-douban-meta") {
+                val hit = VodSearchService.searchPlugin(douban, item.title).firstOrNull()
+                if (hit != null) {
+                    val detail = VodSearchService.detail(douban, hit.itemId) ?: hit
+                    val updated =
+                        item.copy(
+                            summary = item.summary ?: detail.summary,
+                            rating = item.rating ?: detail.rating,
+                            year = item.year ?: detail.year,
+                        )
+                    items = items.map { if (it.key == item.key) updated else it }
+                }
+            }
+        }
+    }
+
+    val selectItem: (VodItem) -> Unit = { item ->
+        selectedKey = item.key
+        playUrl = null
+        lines = emptyList()
+        activeLine = 0
+        playingEpisode = 0
+        lineSwitchAttempts = 0
+        val primary = item.sources.firstOrNull()
+        activeSource = primary
+        if (primary == null) {
+            status = "该条目没有来源"
+        } else if (primary.playable) {
+            loadEpisodes(item, primary)
+            enrichFromDouban(item)
+        } else {
+            findPlayable(item)
+        }
+    }
+
+    val runSearch: () -> Unit = {
+        val query = keyword.trim()
+        if (query.isNotEmpty()) {
+            status = "搜索中…"
+            selectedKey = null
+            activeSource = null
+            lines = emptyList()
+            playUrl = null
+            thread(name = "vod-search") {
+                val hits = VodSearchService.searchAll(query)
+                items = VodSearchService.merge(hits)
+                status = "搜索「$query」：${items.size} 部（${hits.size} 条来源）"
             }
         }
     }
@@ -107,45 +225,53 @@ fun VodPage(controller: VodController) {
     // 自动连播：本集播完（距结尾 0.8s）切下一集；剧集列表按需重新拉取，兼容 AI 直接 playVod。
     DisposableEffect(controller) {
         controller.onEnded = { itemId, episode ->
-            val item = items.firstOrNull { it.id == itemId } ?: VodItem(itemId, itemId, null, null)
-            val next = episode + 1
-            if (episodes.contains(next)) {
-                playEpisode(item, next)
-            } else {
-                val pluginId = plugin?.id
-                if (pluginId != null) {
+            val item = items.firstOrNull { it.sources.any { source -> source.itemId == itemId } }
+            val source = activeSource ?: item?.sources?.firstOrNull { it.playable }
+            if (item != null && source != null) {
+                val next = episode + 1
+                if (episodes.contains(next)) {
+                    playEpisode(item, source, next, activeLine, null, true)
+                } else {
                     thread(name = "vod-next") {
-                        val raw =
-                            runCatching {
-                                PluginHost.runPlugin(pluginId, "episodes", """{"id":"$itemId"}""")
-                            }.getOrNull()
-                        val list = parseEpisodes(raw)
-                        if (list.contains(next)) {
-                            episodes = list
-                            playEpisode(item, next)
+                        val result = VodSearchService.episodes(source.pluginId, source.itemId)
+                        val line = result.lines.firstOrNull { it.index == activeLine } ?: result.lines.firstOrNull()
+                        if (line != null && line.episodes.contains(next)) {
+                            lines = result.lines
+                            playEpisode(item, source, next, line.index, null, true)
                         }
                     }
                 }
             }
         }
-        onDispose { controller.onEnded = null }
+        controller.onNeedSwitchLine = { itemId, episode, positionMs ->
+            val item = items.firstOrNull { it.sources.any { source -> source.itemId == itemId } }
+            val source = activeSource
+            val next = lines.firstOrNull { it.index == activeLine + 1 }
+            if (item != null && source != null && next != null) {
+                if (lineSwitchAttempts < MAX_LINE_SWITCHES) {
+                    lineSwitchAttempts += 1
+                    activeLine = next.index
+                    status = "线路异常，切换线路 ${next.index} 并从 ${formatMs(positionMs)} 续播"
+                    playEpisode(item, source, episode, next.index, positionMs, false)
+                }
+            }
+        }
+        onDispose {
+            controller.onEnded = null
+            controller.onNeedSwitchLine = null
+        }
     }
 
-    LaunchedEffect(plugin?.id) {
-        val id = plugin?.id
-        if (id == null) {
+    LaunchedEffect(defaultPlugin?.id) {
+        val plugin = defaultPlugin
+        if (plugin == null) {
             status = "没有已启用的内容插件"
             return@LaunchedEffect
         }
         status = "加载推荐…"
         thread(name = "vod-recommend") {
-            val text =
-                runCatching { PluginHost.runPlugin(id, "recommend", """{"type":"all","page":1}""") }
-                    .getOrElse {
-                        status = "推荐失败：${it.message}"
-                        return@thread
-                    }
-            items = parseItems(text)
+            val hits = VodSearchService.recommend(plugin)
+            items = VodSearchService.merge(hits)
             status = if (items.isEmpty()) "没有内容" else "共 ${items.size} 部"
         }
     }
@@ -157,13 +283,24 @@ fun VodPage(controller: VodController) {
             .uiNode(id = "page.vod", role = "PAGE", text = { "影视" }, focusable = false)
 
     Column(modifier = rootModifier, verticalArrangement = Arrangement.spacedBy(MyTvSpacing.md)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.lg),
+        ) {
+            Text(
+                text = "影视",
+                style = MaterialTheme.typography.displaySmall,
+                color = MyTvColors.onSurface,
+            )
+            SearchField(
+                keyword = keyword,
+                onKeywordChange = { keyword = it },
+                onSearch = runSearch,
+            )
+            PlaybackControl(id = "vod.search", label = "搜索", onSelect = runSearch)
+        }
         Text(
-            text = "影视",
-            style = MaterialTheme.typography.displaySmall,
-            color = MyTvColors.onSurface,
-        )
-        Text(
-            text = "插件：${plugin?.name ?: "无"} · $status",
+            text = "插件：${defaultPlugin?.name ?: "无"} · $status",
             style = MaterialTheme.typography.labelMedium,
             color = MyTvColors.onSurfaceMuted,
         )
@@ -233,23 +370,11 @@ fun VodPage(controller: VodController) {
                 horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.md),
                 verticalArrangement = Arrangement.spacedBy(MyTvSpacing.md),
             ) {
-                items(items, key = { it.id }) { item ->
+                items(items, key = { it.key }) { item ->
                     PosterCard(
                         item = item,
-                        selected = item.id == selected?.id,
-                        onSelect = {
-                            selected = item
-                            playUrl = null
-                            episodes = emptyList()
-                            val pluginId = plugin?.id ?: return@PosterCard
-                            thread(name = "vod-episodes") {
-                                val text =
-                                    runCatching {
-                                        PluginHost.runPlugin(pluginId, "episodes", """{"id":"${item.id}"}""")
-                                    }.getOrNull()
-                                episodes = parseEpisodes(text)
-                            }
-                        },
+                        selected = item.key == selectedKey,
+                        onSelect = { selectItem(item) },
                     )
                 }
             }
@@ -259,7 +384,7 @@ fun VodPage(controller: VodController) {
                 val current = selected
                 if (current == null) {
                     Text(
-                        text = "选择左侧作品查看详情",
+                        text = "选择左侧作品查看详情，或输入关键词跨插件搜索",
                         style = MaterialTheme.typography.titleMedium,
                         color = MyTvColors.onSurfaceMuted,
                     )
@@ -277,7 +402,7 @@ fun VodPage(controller: VodController) {
                             ),
                     )
                     Text(
-                        text = listOfNotNull(current.year?.let { "$it 年" }).joinToString(" · "),
+                        text = metaLine(current),
                         style = MaterialTheme.typography.labelMedium,
                         color = MyTvColors.onSurfaceMuted,
                     )
@@ -286,6 +411,49 @@ fun VodPage(controller: VodController) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MyTvColors.onSurfaceMuted,
                     )
+                    SourceRow(
+                        sources = current.sources,
+                        active = activeSource,
+                        onSelect = { source ->
+                            activeSource = source
+                            playUrl = null
+                            if (source.playable) {
+                                loadEpisodes(current, source)
+                            } else {
+                                findPlayable(current)
+                            }
+                        },
+                    )
+                    if (lines.size > 1) {
+                        Text(
+                            text = "线路",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MyTvColors.primary,
+                            modifier = Modifier.padding(top = MyTvSpacing.sm),
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
+                            items(lines, key = { it.index }) { line ->
+                                LineChip(
+                                    line = line,
+                                    selected = line.index == activeLine,
+                                    onSelect = {
+                                        activeLine = line.index
+                                        val source = activeSource
+                                        if (source != null && playingEpisode > 0) {
+                                            playEpisode(
+                                                current,
+                                                source,
+                                                playingEpisode,
+                                                line.index,
+                                                controller.state.positionMs,
+                                                true,
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
                     if (episodes.isNotEmpty()) {
                         Text(
                             text = "选集",
@@ -297,7 +465,10 @@ fun VodPage(controller: VodController) {
                             items(episodes) { index ->
                                 EpisodeChip(
                                     index = index,
-                                    onClick = { playEpisode(current, index) },
+                                    onClick = {
+                                        val source = activeSource ?: return@EpisodeChip
+                                        playEpisode(current, source, index, activeLine, null, true)
+                                    },
                                 )
                             }
                         }
@@ -325,6 +496,52 @@ fun VodPage(controller: VodController) {
 }
 
 @Composable
+private fun SearchField(
+    keyword: String,
+    onKeywordChange: (String) -> Unit,
+    onSearch: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(MyTvRadius.sm)
+    val modifier =
+        Modifier
+            .width(SEARCH_WIDTH_DP)
+            .height(SEARCH_HEIGHT_DP)
+            .clip(shape)
+            .background(MyTvColors.surface)
+            .border(if (focused) MyTvFocus.ringWidth else SEARCH_BORDER, MyTvColors.surfaceElevated, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .padding(horizontal = MyTvSpacing.md)
+            .uiNode(
+                id = "vod.searchField",
+                role = "TEXT_FIELD",
+                text = { keyword },
+                focused = focused,
+            )
+    BasicTextField(
+        value = keyword,
+        onValueChange = onKeywordChange,
+        modifier = modifier,
+        singleLine = true,
+        textStyle = TextStyle(color = MyTvColors.onSurface, fontSize = SEARCH_FONT_SIZE),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        decorationBox = { innerTextField ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (keyword.isEmpty()) {
+                    Text(
+                        text = "搜索影视…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MyTvColors.onSurfaceMuted,
+                    )
+                }
+                innerTextField()
+            }
+        },
+    )
+}
+
+@Composable
 private fun PosterCard(
     item: VodItem,
     selected: Boolean,
@@ -347,13 +564,25 @@ private fun PosterCard(
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onSelect)
             .padding(MyTvSpacing.md)
-            .uiNode(id = "vod.item.${item.id}", role = "LIST_ITEM", text = { item.title }, focused = focused)
+            .uiNode(
+                id = "vod.item.${item.sources.firstOrNull()?.itemId ?: item.key}",
+                role = "LIST_ITEM",
+                text = { item.title },
+                focused = focused,
+            )
     Box(modifier = modifier, contentAlignment = Alignment.BottomStart) {
-        Text(
-            text = item.title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MyTvColors.onSurface,
-        )
+        Column {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MyTvColors.onSurface,
+            )
+            Text(
+                text = item.sources.joinToString(" / ") { it.pluginName },
+                style = MaterialTheme.typography.labelSmall,
+                color = MyTvColors.onSurfaceMuted,
+            )
+        }
     }
 }
 
@@ -384,6 +613,104 @@ private fun EpisodeChip(
         text = "第 $index 集",
         style = MaterialTheme.typography.labelMedium,
         color = MyTvColors.onSurface,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun LineChip(
+    line: VodLine,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(MyTvRadius.sm)
+    val ring =
+        if (focused) {
+            Modifier.border(MyTvFocus.ringWidth, MyTvColors.focusRing, shape)
+        } else {
+            Modifier
+        }
+    val modifier =
+        Modifier
+            .clip(shape)
+            .background(if (selected) MyTvColors.surfaceElevated else MyTvColors.surface)
+            .then(ring)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onSelect)
+            .padding(horizontal = MyTvSpacing.md, vertical = MyTvSpacing.sm)
+            .uiNode(
+                id = "vod.line.${line.index}",
+                role = "BUTTON",
+                text = { line.name },
+                focused = focused,
+            )
+    Text(
+        text = line.name,
+        style = MaterialTheme.typography.labelMedium,
+        color = if (selected) MyTvColors.primary else MyTvColors.onSurface,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun SourceRow(
+    sources: List<VodSource>,
+    active: VodSource?,
+    onSelect: (VodSource) -> Unit,
+) {
+    if (sources.isEmpty()) {
+        return
+    }
+    Text(
+        text = "来源",
+        style = MaterialTheme.typography.titleSmall,
+        color = MyTvColors.primary,
+        modifier = Modifier.padding(top = MyTvSpacing.sm),
+    )
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
+        items(sources, key = { it.pluginId + "|" + it.itemId }) { source ->
+            SourceChip(
+                source = source,
+                selected = source.pluginId == active?.pluginId && source.itemId == active?.itemId,
+                onSelect = { onSelect(source) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourceChip(
+    source: VodSource,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(MyTvRadius.sm)
+    val suffix = if (source.playable) "" else "（仅元数据）"
+    val label = source.pluginName + suffix
+    val modifier =
+        Modifier
+            .clip(shape)
+            .background(if (selected) MyTvColors.surfaceElevated else MyTvColors.surface)
+            .border(
+                if (focused) MyTvFocus.ringWidth else SEARCH_BORDER,
+                if (focused) MyTvColors.focusRing else MyTvColors.surfaceElevated,
+                shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onSelect)
+            .padding(horizontal = MyTvSpacing.md, vertical = MyTvSpacing.sm)
+            .uiNode(
+                id = "vod.source.${source.pluginId}",
+                role = "BUTTON",
+                text = { label },
+                focused = focused,
+            )
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = if (selected) MyTvColors.primary else MyTvColors.onSurface,
         modifier = modifier,
     )
 }
@@ -428,7 +755,16 @@ private fun playbackLine(state: com.mytv.tv.vod.VodPlaybackState): String {
     val position = formatMs(state.positionMs)
     val duration = formatMs(state.durationMs)
     val resume = if (state.resumeFromMs > 0) "（从 " + formatMs(state.resumeFromMs) + " 续播）" else ""
-    return "播放中：${state.title}  $position / $duration$resume"
+    val line = if (state.line > 0) " · 线路 ${state.line}" else ""
+    return "播放中：${state.title}  $position / $duration$resume$line"
+}
+
+private fun metaLine(item: VodItem): String {
+    val parts = mutableListOf<String>()
+    item.year?.let { parts.add("$it 年") }
+    item.rating?.let { if (it > 0) parts.add("评分 $it") }
+    item.sources.firstOrNull()?.let { parts.add("来源 ${it.pluginName}") }
+    return parts.joinToString(" · ")
 }
 
 private fun formatMs(ms: Long): String {
@@ -441,31 +777,26 @@ private fun formatMs(ms: Long): String {
     return "$minutes:" + seconds.toString().padStart(2, '0')
 }
 
-private fun parseItems(raw: String): List<VodItem> {
-    val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return emptyList()
-    val array = obj["items"] as? JsonArray ?: return emptyList()
-    return array.mapNotNull { element ->
-        val item = element as? JsonObject ?: return@mapNotNull null
-        val id = item["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-        VodItem(
-            id = id,
-            title = item["title"]?.jsonPrimitive?.contentOrNull ?: id,
-            year = item["year"]?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
-            summary = item["summary"]?.jsonPrimitive?.contentOrNull,
-        )
+private fun pickDefaultPlugin(plugins: List<InstalledPlugin>): InstalledPlugin? =
+    plugins.firstOrNull { it.id.contains("demodb") }
+        ?: plugins.firstOrNull { it.id.contains("tvbox") }
+        ?: plugins.firstOrNull()
+
+private fun titleMatches(
+    expected: String,
+    actual: String,
+): Boolean {
+    val a = normalizeTitle(expected)
+    val b = normalizeTitle(actual)
+    if (a.isEmpty() || b.isEmpty()) {
+        return false
     }
+    return a == b || a.contains(b) || b.contains(a)
 }
 
-private fun parseEpisodes(raw: String?): List<Int> {
-    if (raw == null) {
-        return emptyList()
-    }
-    val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return emptyList()
-    val array = obj["episodes"] as? JsonArray ?: return emptyList()
-    return array.mapNotNull { (it as? JsonObject)?.get("index")?.jsonPrimitive?.contentOrNull?.toIntOrNull() }
-}
+private fun normalizeTitle(raw: String): String = raw.trim().lowercase().replace(Regex("\\s+"), "")
 
-private fun parsePlayUrl(raw: String): String? {
-    val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
-    return obj["url"]?.jsonPrimitive?.contentOrNull
-}
+private val SEARCH_WIDTH_DP = 360.dp
+private val SEARCH_HEIGHT_DP = 48.dp
+private val SEARCH_BORDER = 1.dp
+private val SEARCH_FONT_SIZE = 16.sp

@@ -16,6 +16,15 @@ data class VodPlaybackState(
     val playing: Boolean = false,
     val error: String? = null,
     val resumeFromMs: Long = 0,
+    val pluginId: String? = null,
+    val itemId: String? = null,
+    val line: Int = 0,
+)
+
+data class VodPlayMeta(
+    val pluginId: String? = null,
+    val itemId: String? = null,
+    val line: Int = 0,
 )
 
 /**
@@ -31,6 +40,8 @@ class VodController(
     private val stallDetector = VodStallDetector()
     private var reloadAttempts = 0
     private var lastReloadAtMs = 0L
+    private var switchRequested = false
+    private var errorSinceMs = 0L
 
     var state: VodPlaybackState by mutableStateOf(VodPlaybackState())
         private set
@@ -39,20 +50,31 @@ class VodController(
     var onEnded: ((String, Int) -> Unit)? = null
     private var endedReported = false
 
+    /** 同一线路重载用尽或持续报错时回调：itemId、集数、当前进度，由页面切下一条线路。 */
+    var onNeedSwitchLine: ((String, Int, Long) -> Unit)? = null
+
     fun play(
         url: String,
         title: String,
         key: String,
+        meta: VodPlayMeta = VodPlayMeta(),
+        startAtMs: Long? = null,
     ) {
         resumeKey = key
         endedReported = false
-        val saved = prefs.getLong(key, 0L)
+        reloadAttempts = 0
+        switchRequested = false
+        errorSinceMs = 0L
+        val saved = startAtMs ?: prefs.getLong(key, 0L)
         state =
             VodPlaybackState(
                 url = url,
                 title = title,
                 playing = true,
                 resumeFromMs = saved,
+                pluginId = meta.pluginId,
+                itemId = meta.itemId,
+                line = meta.line,
             )
         stallDetector.reset(System.currentTimeMillis())
         player.play(url)
@@ -95,6 +117,24 @@ class VodController(
         persistProgress()
         detectEnded(facts)
         recoverIfStalled(facts)
+        recoverIfErrored(facts)
+    }
+
+    /** 持续报错超过 2.5s 视为本线路不可用，请求切到下一线路（只触发一次）。 */
+    private fun recoverIfErrored(facts: PlaybackFacts) {
+        val error = facts.lastError
+        if (error == null) {
+            errorSinceMs = 0L
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (errorSinceMs == 0L) {
+            errorSinceMs = now
+            return
+        }
+        if (now - errorSinceMs >= ERROR_SWITCH_MS) {
+            requestSwitchLine(state.positionMs)
+        }
     }
 
     private fun detectEnded(facts: PlaybackFacts) {
@@ -106,9 +146,9 @@ class VodController(
             endedReported = true
             val key = resumeKey
             if (key != null) {
-                val parts = key.split(':')
-                if (parts.size == VOD_KEY_PARTS) {
-                    onEnded?.invoke(parts[1], parts[2].toIntOrNull() ?: 1)
+                val parsed = parseKey(key)
+                if (parsed != null) {
+                    onEnded?.invoke(parsed.first, parsed.second)
                 }
             }
         }
@@ -121,7 +161,11 @@ class VodController(
         if (!stalled) {
             return
         }
-        if (now - lastReloadAtMs < RELOAD_COOLDOWN_MS || reloadAttempts >= MAX_RELOAD_ATTEMPTS) {
+        if (reloadAttempts >= MAX_RELOAD_ATTEMPTS) {
+            requestSwitchLine(facts.positionMs)
+            return
+        }
+        if (now - lastReloadAtMs < RELOAD_COOLDOWN_MS) {
             return
         }
         val url = state.url ?: return
@@ -131,6 +175,27 @@ class VodController(
         player.play(url)
         player.seekTo(resumeAt)
         stallDetector.reset(now)
+    }
+
+    /** 通知页面换线路，最多一次；换源后新的 play() 会重置。 */
+    private fun requestSwitchLine(positionMs: Long) {
+        if (switchRequested) {
+            return
+        }
+        val key = resumeKey ?: return
+        val parsed = parseKey(key) ?: return
+        switchRequested = true
+        onNeedSwitchLine?.invoke(parsed.first, parsed.second, positionMs)
+    }
+
+    private fun parseKey(key: String): Pair<String, Int>? {
+        val body = key.removePrefix(KEY_PREFIX)
+        val sep = body.lastIndexOf(':')
+        if (sep <= 0) {
+            return null
+        }
+        val episode = body.substring(sep + 1).toIntOrNull() ?: return null
+        return body.substring(0, sep) to episode
     }
 
     fun togglePause() {
@@ -168,7 +233,8 @@ class VodController(
     companion object {
         private const val FINISH_MARGIN_MS = 5_000L
         private const val END_MARGIN_MS = 800L
-        private const val VOD_KEY_PARTS = 3
+        private const val KEY_PREFIX = "vod:"
+        private const val ERROR_SWITCH_MS = 2_500L
         private const val RELOAD_COOLDOWN_MS = 30_000L
         private const val MAX_RELOAD_ATTEMPTS = 3
     }

@@ -14,6 +14,7 @@ import com.mytv.core.plugins.PluginMarket
 import com.mytv.core.protocol.EventLevel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
@@ -29,6 +30,7 @@ object PluginHost {
     private var installer: PluginInstaller? = null
     private var market: PluginMarket? = null
     private var log: DiagnosticsLog? = null
+    private val json = Json { ignoreUnknownKeys = true }
 
     /** 变更计数：安装/卸载/启停后自增，供 Compose 刷新。 */
     var revision: Int by mutableStateOf(0)
@@ -91,6 +93,34 @@ object PluginHost {
     fun latestDir(id: String): File? = installer?.latestDir(id)
 
     fun allowedDomains(id: String): List<String> = installer?.allowedDomains(id) ?: emptyList()
+
+    private val capabilityCache = mutableMapOf<String, List<String>>()
+
+    /** manifest.capabilities；读不到时返回空（调用方按旧插件兼容处理）。 */
+    @Synchronized
+    fun capabilities(id: String): List<String> {
+        val dir = latestDir(id) ?: return emptyList()
+        val manifest = File(dir, "manifest.json")
+        val cached = capabilityCache[manifest.path]
+        if (cached != null) {
+            return cached
+        }
+        val caps =
+            runCatching {
+                val root = json.parseToJsonElement(manifest.readText()) as? JsonObject ?: return emptyList()
+                root["capabilities"]?.jsonArray?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList()
+            }.getOrDefault(emptyList())
+        capabilityCache[manifest.path] = caps
+        return caps
+    }
+
+    fun supports(
+        id: String,
+        capability: String,
+    ): Boolean {
+        val caps = capabilities(id)
+        return caps.isEmpty() || caps.contains(capability)
+    }
 
     /** 同步调用插件函数（阻塞，调用方必须在后台线程）。会写 plugin.invoke.* 事件。 */
     fun runPlugin(

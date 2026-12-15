@@ -9,7 +9,7 @@
 | POST | `/v1/pair` | 配对换取 token（scope: readonly / control） |
 | GET | `/v1/state` | 全局状态快照 |
 | GET | `/v1/ui/tree?depth=visible\|full` | 语义 UI 树 |
-| POST | `/v1/actions` | 执行动作（key/tap/navigate/scroll/text/play/switchLine/setConfig/installPlugin/runRecipe/waitFor） |
+| POST | `/v1/actions` | 执行动作（key/tap/navigate/scroll/text/play/switchLine/setConfig/installPlugin/vodSearch/playVod/runRecipe/waitFor） |
 | GET | `/v1/events?sinceSeq=&limit=` | 结构化事件轮询 |
 | GET | `/v1/diagnostics/bundle` | 诊断包 zip（manifest/state/ui-tree/events/timeline/config/network） |
 | POST | `/v1/recipes/run` | 回放测试配方 |
@@ -97,7 +97,14 @@ curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <t
 # 单个源仍可用 setSource；清空用 resetSource
 # 之后 /v1/state 会多出 "sources":["http://192.168.1.190:18080/a.m3u", ...]（已脱敏）
 
-# 4.2) 插件市场：验签索引 / 安装 / 回滚（/v1/state.plugins 可见版本）
+# 4.2) 影视：跨插件搜索 / 指定插件与线路播放（state.vod 可见 pluginId/itemId/line）
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' -d '{"action":"vodSearch","args":{"keyword":"matrix"}}'
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' \
+  -d '{"action":"playVod","args":{"id":"<itemId>","episode":1,"pluginId":"com.mytv.tvbox","line":2}}'
+
+# 4.3) 插件市场：验签索引 / 安装 / 回滚（/v1/state.plugins 可见版本）
 curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
   -H 'content-type: application/json' -d '{"action":"marketIndex","args":{"url":"http://host/index.json"}}'
 curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
