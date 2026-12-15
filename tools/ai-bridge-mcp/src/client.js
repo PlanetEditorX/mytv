@@ -4,12 +4,40 @@ export function bridgeBaseUrl() {
     return process.env.MYTV_BRIDGE_URL || "";
 }
 
-export function bridgeToken() {
-    return process.env.MYTV_BRIDGE_TOKEN || "";
-}
-
 export function isBridgeConfigured() {
     return bridgeBaseUrl().length > 0;
+}
+
+let cachedToken = "";
+
+/**
+ * token 解析顺序：
+ * 1. MYTV_BRIDGE_TOKEN 环境变量
+ * 2. 通过 adb 从设备 shared_prefs 读取（开发机零配置）
+ */
+export async function resolveToken() {
+    const fromEnv = process.env.MYTV_BRIDGE_TOKEN || "";
+    if (fromEnv) {
+        return fromEnv;
+    }
+    if (cachedToken) {
+        return cachedToken;
+    }
+    const serial = process.env.MYTV_ADB_SERIAL || "";
+    const appId = process.env.MYTV_APP_ID || "com.mytv.app";
+    const target = "/data/data/" + appId + "/shared_prefs/mytv_bridge.xml";
+    const command = serial
+        ? ["adb", "-s", serial, "exec-out", "run-as", appId, "cat", target]
+        : ["adb", "exec-out", "run-as", appId, "cat", target];
+    const { execFile } = await import("node:child_process");
+    const xml = await new Promise((resolve) => {
+        execFile(command[0], command.slice(1), { timeout: 5000 }, (error, stdout) => {
+            resolve(error ? "" : stdout);
+        });
+    });
+    const match = /name="token">([^<]+)</.exec(xml);
+    cachedToken = match ? match[1] : "";
+    return cachedToken;
 }
 
 async function request(path, options = {}) {
@@ -18,7 +46,7 @@ async function request(path, options = {}) {
         throw new Error("MYTV_BRIDGE_URL 未配置");
     }
     const headers = { "content-type": "application/json" };
-    const token = bridgeToken();
+    const token = await resolveToken();
     if (token) {
         headers.authorization = `Bearer ${token}`;
     }

@@ -75,7 +75,7 @@ fun LivePage(
                 color = MyTvColors.onSurface,
             )
             Text(
-                text = "共 ${state.channels.size} 个频道 · ${state.channels.map { it.group ?: "其他" }.distinct().size} 个分组",
+                text = channelSummary(state),
                 style = MaterialTheme.typography.labelMedium,
                 color = MyTvColors.onSurfaceMuted,
                 modifier = Modifier.padding(top = MyTvSpacing.xs, bottom = MyTvSpacing.lg),
@@ -369,6 +369,14 @@ private fun ErrorPanel(state: LiveUiState) {
             )
         }
     }
+}
+
+private fun channelSummary(state: com.mytv.feature.live.LiveUiState): String {
+    if (state.channels.isEmpty()) {
+        return "正在加载频道…"
+    }
+    val groups = state.channels.map { it.group ?: "其他" }.distinct().size
+    return "共 ${state.channels.size} 个频道 · $groups 个分组"
 }
 
 private fun SupervisorPhase.label(): String =

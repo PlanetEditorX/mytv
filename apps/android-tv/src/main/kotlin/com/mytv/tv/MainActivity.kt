@@ -39,9 +39,9 @@ class MainActivity : ComponentActivity() {
             )
         session = LiveSession(log = log)
         sourceRepository = SourceRepository(this)
-        session.load(sourceRepository.loadBuiltIn())
         PluginHost.init(this, log)
         EpgHost.init(this)
+        loadChannelsAsync()
 
         player =
             ExoLivePlayer(this) { facts ->
@@ -69,24 +69,26 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-
-        restoreSavedSource()
     }
 
-    /** 有保存的远程源时，后台拉取；失败保留内置源。 */
-    private fun restoreSavedSource() {
-        val saved = sourceRepository.savedSourceUrl() ?: return
-        thread(name = "source-restore") {
-            runCatching { sourceRepository.fetchAndParse(saved) }
-                .onSuccess { channels ->
-                    runOnUiThread {
-                        controller.reset()
-                        session.load(channels)
+    /** 频道解析放到后台，避免拖慢首帧；先渲染壳，列表到位后自动刷新。 */
+    private fun loadChannelsAsync() {
+        thread(name = "source-initial") {
+            val saved = sourceRepository.savedSourceUrl()
+            val channels =
+                runCatching {
+                    if (saved != null) {
+                        sourceRepository.fetchAndParse(saved)
+                    } else {
+                        sourceRepository.loadBuiltIn()
                     }
+                }.getOrElse {
+                    Log.w(EVENT_TAG, "initial source failed: ${it.message}, fallback to built-in")
+                    runCatching { sourceRepository.loadBuiltIn() }.getOrDefault(emptyList())
                 }
-                .onFailure { error ->
-                    Log.w(EVENT_TAG, "restore saved source failed: ${error.message}")
-                }
+            if (channels.isNotEmpty()) {
+                runOnUiThread { session.load(channels) }
+            }
         }
     }
 
