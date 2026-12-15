@@ -18,6 +18,7 @@ class LiveController(
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var retryScheduled = false
+    private var active = false
     private var playsInWindow = 0
     private var windowStartMs = 0L
     private var lastChannelId: String? = null
@@ -71,13 +72,17 @@ class LiveController(
     fun reset() {
         cancelRetry()
         lastChannelId = null
-        player.stop()
+        if (active) {
+            player.stop()
+            active = false
+        }
     }
 
     private fun handle(output: SupervisorOutput) {
         when (output.decision) {
             is SupervisorDecision.Play -> {
                 retryScheduled = false
+                active = true
                 playCurrentLine()
             }
             SupervisorDecision.Reload -> scheduleRetry(output.retryAtMs)

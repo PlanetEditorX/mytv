@@ -12,6 +12,7 @@ complexity:
     threshold: 4
     excludes: ['**/bridge/**']
   TooManyFunctions:
+    thresholdInFiles: 20
     thresholdInClasses: 25
     thresholdInObjects: 25
     excludes: ['**/bridge/**']

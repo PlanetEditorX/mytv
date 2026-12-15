@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -58,9 +59,16 @@ private data class VodItem(
 private val json = Json { ignoreUnknownKeys = true }
 
 private const val MS_PER_SECOND = 1_000L
+private const val SEEK_STEP_MS = 30_000L
+private val PROGRESS_WIDTH_DP = 240.dp
+private const val PERCENT = 100
+
+private val PROGRESS_HEIGHT_DP = 8.dp
 private const val SECONDS_PER_MINUTE = 60L
 private const val GRID_WEIGHT = 1.4f
 private const val GRID_COLUMNS = 3
+
+private fun progressText(f: Float): String = "${(f * PERCENT).toInt()}%"
 
 @Composable
 fun VodPage(controller: VodController) {
@@ -161,18 +169,41 @@ fun VodPage(controller: VodController) {
         )
         val playback = controller.state
         if (playback.url != null) {
-            Text(
-                text = playbackLine(playback),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (playback.error == null) MyTvColors.success else MyTvColors.error,
-                modifier =
-                    Modifier.uiNode(
-                        id = "vod.playback",
-                        role = "TEXT",
-                        text = { playbackLine(playback) },
-                        focusable = false,
-                    ),
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = playbackLine(playback),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (playback.error == null) MyTvColors.success else MyTvColors.error,
+                    modifier =
+                        Modifier.uiNode(
+                            id = "vod.playback",
+                            role = "TEXT",
+                            text = { playbackLine(playback) },
+                            focusable = false,
+                        ),
+                )
+                PlaybackControl(
+                    id = "vod.ctl.pause",
+                    label = if (playback.playing) "暂停" else "继续",
+                    onSelect = { controller.togglePause() },
+                )
+                PlaybackControl(
+                    id = "vod.ctl.forward",
+                    label = "+30s",
+                    onSelect = { controller.seekTo(playback.positionMs + SEEK_STEP_MS) },
+                )
+                ProgressBar(
+                    fraction =
+                        if (playback.durationMs > 0) {
+                            playback.positionMs.toFloat() / playback.durationMs
+                        } else {
+                            0f
+                        },
+                )
+            }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.xl)) {
@@ -336,6 +367,42 @@ private fun EpisodeChip(
         color = MyTvColors.onSurface,
         modifier = modifier,
     )
+}
+
+@Composable
+private fun ProgressBar(fraction: Float) {
+    val f = fraction.coerceIn(0f, 1f)
+    val trackModifier =
+        Modifier
+            .width(PROGRESS_WIDTH_DP)
+            .height(PROGRESS_HEIGHT_DP)
+            .clip(RoundedCornerShape(MyTvRadius.sm))
+            .background(MyTvColors.surfaceElevated)
+            .uiNode(id = "vod.progress", role = "PROGRESS", text = { progressText(f) }, focusable = false)
+    val filledModifier =
+        Modifier
+            .fillMaxWidth(f)
+            .height(PROGRESS_HEIGHT_DP)
+            .background(MyTvColors.primary)
+    Box(modifier = trackModifier) {
+        Box(modifier = filledModifier)
+    }
+}
+
+@Composable
+private fun PlaybackControl(
+    id: String,
+    label: String,
+    onSelect: () -> Unit,
+) {
+    val modifier =
+        Modifier
+            .clip(RoundedCornerShape(MyTvRadius.sm))
+            .background(MyTvColors.surfaceElevated)
+            .clickable(onClick = onSelect)
+            .padding(horizontal = MyTvSpacing.md, vertical = MyTvSpacing.xs)
+            .uiNode(id = id, role = "BUTTON", text = { label })
+    Text(text = label, style = MaterialTheme.typography.labelMedium, color = MyTvColors.onSurface, modifier = modifier)
 }
 
 private fun playbackLine(state: com.mytv.tv.vod.VodPlaybackState): String {
