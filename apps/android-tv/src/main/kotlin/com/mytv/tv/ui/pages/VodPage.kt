@@ -119,7 +119,7 @@ fun VodPage(controller: VodController) {
                     Modifier.uiNode(
                         id = "vod.playback",
                         role = "TEXT",
-                        text = { playback.title },
+                        text = { playbackLine(playback) },
                         focusable = false,
                     ),
             )
@@ -212,7 +212,7 @@ fun VodPage(controller: VodController) {
                                             playUrl = url
                                             if (url != null) {
                                                 val title = current.title
-                                                val key = "vod::"
+                                                val key = "vod:${current.id}:$index"
                                                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                                                     controller.play(url, title, key)
                                                 }

@@ -54,7 +54,7 @@ export async function play(ctx, { id, episode }) {
     if (cached) {
         return { url: cached };
     }
-    const url = `https://example.com/vod/${id}/${episode || 1}.m3u8`;
+    const url = "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/bipbop_4x3_variant.m3u8";
     await ctx.cache.set(key, url);
     return { url };
 }

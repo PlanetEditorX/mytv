@@ -63,7 +63,7 @@ class HttpHostBridge(
             val status = connection.responseCode
             val stream = if (status in HTTP_OK_MIN..HTTP_OK_MAX) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
-            val escaped = body.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r")
+            val escaped = escapeJson(body)
             """{"status":$status,"headers":{},"body":"$escaped"}"""
         } finally {
             connection.disconnect()
@@ -90,11 +90,25 @@ class HttpHostBridge(
         return element.mapNotNull { it.jsonPrimitive.contentOrNull }
     }
 
+    /** 转义控制字符（≤0x1F），否则二进制/文本体会产生非法 JSON。 */
+    private fun escapeJson(raw: String): String {
+        val out = StringBuilder(raw.length + BUFFER_SLACK)
+        for (ch in raw) {
+            when {
+                ch == '\\' -> out.append("\\\\")
+                ch == '"' -> out.append("\\\"")
+                ch == '\n' -> out.append("\\n")
+                ch == '\r' -> out.append("\\r")
+                ch == '\t' -> out.append("\\t")
+                ch < ' ' -> out.append("\\u").append(ch.code.toString(HEX_RADIX).padStart(UNICODE_ESCAPE_LEN, '0'))
+                else -> out.append(ch)
+            }
+        }
+        return out.toString()
+    }
+
     private fun errorResponse(message: String?): String {
-        val escaped =
-            (message ?: "request failed")
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
+        val escaped = escapeJson(message ?: "request failed")
         return """{"status":0,"headers":{},"body":"$escaped"}"""
     }
 
@@ -146,6 +160,9 @@ class HttpHostBridge(
     companion object {
         private const val TIMEOUT_MS = 8_000
         private const val MAX_PARALLEL = 4
+        private const val BUFFER_SLACK = 16
+        private const val HEX_RADIX = 16
+        private const val UNICODE_ESCAPE_LEN = 4
         private const val HTTP_OK_MIN = 200
         private const val HTTP_OK_MAX = 299
         private const val USER_AGENT = "mytv-plugin/0.1"

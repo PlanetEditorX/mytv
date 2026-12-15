@@ -8,7 +8,7 @@
   "capabilities": ["recommend", "search", "detail", "episodes", "play"],
   "entry": "main.js",
   "permissions": {
-    "network": [],
+    "network": ["devstreaming-cdn.apple.com"],
     "cache": true
   }
 }
