@@ -195,6 +195,25 @@ fun VodPage(controller: VodController) {
                     label = "+30s",
                     onSelect = { controller.seekTo(playback.positionMs + SEEK_STEP_MS) },
                 )
+                if (playback.error != null) {
+                    Text(
+                        text = "播放失败：${playback.error}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MyTvColors.error,
+                        modifier =
+                            Modifier.uiNode(
+                                id = "vod.error",
+                                role = "TEXT",
+                                text = { playback.error },
+                                focusable = false,
+                            ),
+                    )
+                    PlaybackControl(
+                        id = "vod.ctl.retry",
+                        label = "重试",
+                        onSelect = { controller.retry() },
+                    )
+                }
                 ProgressBar(
                     fraction =
                         if (playback.durationMs > 0) {

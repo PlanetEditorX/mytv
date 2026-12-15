@@ -63,6 +63,23 @@ class VodController(
 
     fun isActive(): Boolean = state.url != null
 
+    /** 播放失败后按当前进度重试。 */
+    fun retry() {
+        val url = state.url ?: return
+        val key = resumeKey ?: return
+        val at = state.positionMs
+        endedReported = false
+        state = state.copy(error = null, playing = true, resumeFromMs = at)
+        stallDetector.reset(System.currentTimeMillis())
+        player.play(url)
+        if (at > 0) {
+            player.seekTo(at)
+        }
+        if (key.isEmpty()) {
+            return
+        }
+    }
+
     fun onFacts(facts: PlaybackFacts) {
         if (state.url == null) {
             return
