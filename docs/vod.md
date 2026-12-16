@@ -94,6 +94,14 @@
 | 中文搜索 | 热词「电影」→ `搜索「电影」：2 部（3 条来源）` |
 | 设置页配置 | `settings.pluginConfigField` 显示当前 URL；URL 屏幕键盘输入并保存，`configured=true` |
 
+### 2026-12-16 AI Bridge VOD 回归（本轮修改后，无需进入搜索 UI）
+
+- 路径：`tap nav.vod` → `page.vod`；`playVod {pluginId:"com.mytv.tvbox", id:"...@1001", line:2}` → Apple bipbop `master.m3u8`
+- 状态：`state.vod.positionMs` 0 → 192778（3m12s）、`durationMs=600000`、`playing=true`、`error=null`；切回直播页后 `playing=false`（单播放器互斥正常）
+- 解码：logcat `OMX.amlogic.avc.decoder.awesome` 1920x1080 `STATE_SET Idle=>Executing`；`dumpsys media.audio_flinger` 1 条活动音轨 48000Hz
+- 失败线路：同一条目 `line:1`（`broken.m3u8`，404）→ `state.vod.error=ERROR_CODE_IO_BAD_HTTP_STATUS: Source error`，未崩溃
+- 说明：`screencap` 在本机卡住被终止，未取得画面截图；VOD 出画证据为 VOD 页 `AndroidView(player.surfaceView)` + 解码器 1920x1080 起播 + position/duration 持续推进 + 活动音轨。
+
 ## 已知限制
 
 - `adb shell input text` 无法注入 Compose BasicTextField；遥控器走屏幕键盘已验证（AI 可 `tap` 任意语义节点）。
