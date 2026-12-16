@@ -89,6 +89,7 @@
 ### 2026-12-16 第二轮（HTTP 数据源 / 限流调度 / 在线源恢复 / state 补字段）
 
 - `ExoLivePlayer` 的 `DefaultMediaSourceFactory` 改为挂 `DefaultDataSource.Factory(DefaultHttpDataSource.Factory)`：UA `okhttp`、连接/读取超时 15s、`setAllowCrossProtocolRedirects(true)`、`setKeepPostFor302Redirects(true)`（对齐旧 `Media3VideoPlayer.getDataSourceFactory`）。
+- 播放错误分类（部分移植旧版）：`ERROR_CODE_BEHIND_LIVE_WINDOW` 原地 `seekToDefaultPosition()+prepare()` 自愈不报错；`ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED` 按 HLS（`MimeTypes.APPLICATION_M3U8`）显式重试一次，专门处理无后缀/302 到清单的地址；仍失败才把错误字符串上报监督器换线。渲染器开启 `setEnableDecoderFallback(true)`（硬件解码器初始化失败时回退备选解码器）。
 - `LiveController.allowPlay()` 触顶后不再静默停播：停画面并延迟到窗口结束再 `session.retry()`，发 `live.rate_limit`。
 - `resetSource` 改为 `SourceRepository.loadRemoteBuiltIn()`：回到在线内置源（失败自动缓存/assets），不再只加载 3 频道离线快照。
 - `/v1/state.live` 新增 `lineId`（真实当前线路，如 `cctv13#0`）与 `autoHops`（本轮自动跳台次数）；schema 同步放宽 `lineId` 可空、新增可选 `autoHops`。

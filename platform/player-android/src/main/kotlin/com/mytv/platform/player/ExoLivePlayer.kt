@@ -5,16 +5,19 @@ import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -38,6 +41,8 @@ class ExoLivePlayer(
     private var videoHeight: Int? = null
     private var surface: PlayerView? = null
     private var lastFrameAtElapsedMs: Long = 0L
+    private var currentUrl: String? = null
+    private var triedHlsFallback: Boolean = false
 
     /** 每解出一帧回调一次，用来识别「position 在走但画面定住」的假播放。 */
     @OptIn(UnstableApi::class)
@@ -88,9 +93,15 @@ class ExoLivePlayer(
         videoWidth = null
         videoHeight = null
         lastFrameAtElapsedMs = 0L
+        currentUrl = url
+        triedHlsFallback = false
 
+        val renderersFactory =
+            DefaultRenderersFactory(context)
+                .setEnableDecoderFallback(true)
         val instance =
             ExoPlayer.Builder(context)
+                .setRenderersFactory(renderersFactory)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory()))
                 .build()
         val item = MediaItem.fromUri(url)
@@ -107,7 +118,7 @@ class ExoLivePlayer(
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    lastError = "${error.errorCodeName}: ${error.message ?: "unknown"}"
+                    handlePlayerError(instance, error)
                 }
             },
         )
@@ -146,6 +157,50 @@ class ExoLivePlayer(
         player = null
     }
 
+    /**
+     * 错误分类处置（对齐旧 Media3VideoPlayer 的必要行为）：
+     * - BEHIND_LIVE_WINDOW：直播窗口落后，原地 seek 到默认位置重试，不当作致命错误；
+     * - PARSING_CONTAINER_UNSUPPORTED：地址无后缀/302 后才是清单时会被误判成渐进流，
+     *   用 HLS 显式类型重试一次，仍失败才上报错误给监督器换线。
+     */
+    private fun handlePlayerError(
+        instance: ExoPlayer,
+        error: PlaybackException,
+    ) {
+        when (error.errorCode) {
+            PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
+                lastError = null
+                instance.seekToDefaultPosition()
+                instance.prepare()
+            }
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> {
+                val url = currentUrl
+                if (url != null && !triedHlsFallback) {
+                    triedHlsFallback = true
+                    lastError = null
+                    firstFrameAtMs = null
+                    videoWidth = null
+                    videoHeight = null
+                    Log.w(TAG, "container unsupported, retry as HLS (${error.errorCodeName})")
+                    instance.setMediaItem(
+                        MediaItem.Builder()
+                            .setUri(url)
+                            .setMimeType(MimeTypes.APPLICATION_M3U8)
+                            .build(),
+                    )
+                    instance.prepare()
+                    instance.playWhenReady = true
+                } else {
+                    lastError = describeError(error)
+                }
+            }
+            else -> lastError = describeError(error)
+        }
+    }
+
+    private fun describeError(error: PlaybackException): String =
+        "${error.errorCodeName}: ${error.message ?: "unknown"}"
+
     /** 与旧版 Media3VideoPlayer 对齐：固定 UA、连接/读取超时、允许跨协议 302 重定向。 */
     @OptIn(UnstableApi::class)
     private fun dataSourceFactory(): DefaultDataSource.Factory =
@@ -181,6 +236,7 @@ class ExoLivePlayer(
     }
 
     companion object {
+        private const val TAG = "MYTV_PLAYER"
         private const val TICK_MS = 500L
         private const val USER_AGENT = "okhttp"
         private const val LOAD_TIMEOUT_MS = 15_000
