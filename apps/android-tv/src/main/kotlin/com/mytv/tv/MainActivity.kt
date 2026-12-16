@@ -6,6 +6,7 @@ import android.net.Network
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,6 +64,22 @@ class MainActivity : ComponentActivity() {
 
         bridge = BridgeController(this, session, controller, vodController, sourceRepository)
         bridge.start()
+
+        // 影视播放中按返回键：先退回收视列表，而不是直接退出应用。
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (vodController.isActive()) {
+                        vodController.close()
+                        return
+                    }
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            },
+        )
 
         setContent {
             MyTvTheme {

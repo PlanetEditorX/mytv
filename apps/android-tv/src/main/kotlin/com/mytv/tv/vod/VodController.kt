@@ -234,6 +234,12 @@ class VodController(
         state = state.copy(playing = false)
     }
 
+    /** 退出播放器回到列表：保存进度并清空播放状态（保留「继续观看」记录）。 */
+    fun close() {
+        stop()
+        state = VodPlaybackState()
+    }
+
     fun release() {
         persistProgress()
         recordHistory(force = true)

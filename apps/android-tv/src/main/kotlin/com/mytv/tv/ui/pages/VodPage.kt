@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -29,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -53,6 +56,7 @@ import com.mytv.tv.vod.VodHit
 import com.mytv.tv.vod.VodItem
 import com.mytv.tv.vod.VodLine
 import com.mytv.tv.vod.VodPlayMeta
+import com.mytv.tv.vod.VodPlaybackState
 import com.mytv.tv.vod.VodSearchService
 import com.mytv.tv.vod.VodSource
 import com.mytv.ui.theme.MyTvColors
@@ -65,7 +69,9 @@ private const val MS_PER_SECOND = 1_000L
 private const val SEEK_STEP_MS = 30_000L
 private val PROGRESS_WIDTH_DP = 240.dp
 private val SEEK_HEIGHT_DP = 40.dp
-private val VOD_VIDEO_HEIGHT_DP = 260.dp
+
+private const val OVERLAY_ALPHA = 0.88f
+private val ERROR_PANEL_MAX_WIDTH_DP = 560.dp
 
 private val PROGRESS_HEIGHT_DP = 8.dp
 private const val SECONDS_PER_MINUTE = 60L
@@ -388,6 +394,78 @@ fun VodPage(
             .semantics { contentDescription = "page.vod" }
             .uiNode(id = "page.vod", role = "PAGE", text = { "影视" }, focusable = false)
 
+    // 播放中：整页切成播放器（视频 + 底部控制条 + 错误重试浮层），退出后回到浏览/搜索。
+    val playback = controller.state
+    if (playback.url != null) {
+        Column(modifier = rootModifier, verticalArrangement = Arrangement.spacedBy(MyTvSpacing.md)) {
+            Text(
+                text = "影视",
+                style = MaterialTheme.typography.displaySmall,
+                color = MyTvColors.onSurface,
+            )
+            Text(
+                text = "正在播放 · $status",
+                style = MaterialTheme.typography.labelMedium,
+                color = MyTvColors.onSurfaceMuted,
+                modifier =
+                    Modifier.uiNode(
+                        id = "vod.status",
+                        role = "TEXT",
+                        text = { status },
+                        focusable = false,
+                    ),
+            )
+            VodPlayerPanel(
+                state = playback,
+                player = player,
+                showNextLine = lines.size > 1 && selected != null && activeSource != null,
+                actions =
+                    VodPlayerActions(
+                        onSeek = { controller.seekTo(it) },
+                        onTogglePause = { controller.togglePause() },
+                        onRetry = {
+                            val source = activeSource
+                            val current = selected
+                            if (source != null && current != null && source.playable) {
+                                playEpisode(
+                                    current,
+                                    source,
+                                    playingEpisode.coerceAtLeast(1),
+                                    activeLine,
+                                    controller.state.positionMs,
+                                    false,
+                                )
+                            } else {
+                                controller.retry()
+                            }
+                        },
+                        onNextLine = {
+                            val current = selected
+                            val source = activeSource
+                            val next = lines.firstOrNull { it.index == activeLine + 1 }
+                            if (current != null && source != null && next != null) {
+                                activeLine = next.index
+                                playEpisode(
+                                    current,
+                                    source,
+                                    playingEpisode.coerceAtLeast(1),
+                                    next.index,
+                                    controller.state.positionMs,
+                                    false,
+                                )
+                            }
+                        },
+                        onClose = {
+                            playUrl = null
+                            controller.close()
+                        },
+                    ),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        return
+    }
+
     Column(modifier = rootModifier, verticalArrangement = Arrangement.spacedBy(MyTvSpacing.md)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -439,101 +517,6 @@ fun VodPage(
                 }
             }
         }
-        val playback = controller.state
-        if (playback.url != null) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = playbackLine(playback),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (playback.error == null) MyTvColors.success else MyTvColors.error,
-                    modifier =
-                        Modifier.uiNode(
-                            id = "vod.playback",
-                            role = "TEXT",
-                            text = { playbackLine(playback) },
-                            focusable = false,
-                        ),
-                )
-                PlaybackControl(
-                    id = "vod.ctl.back",
-                    label = "-30s",
-                    onSelect = { controller.seekTo((playback.positionMs - SEEK_STEP_MS).coerceAtLeast(0)) },
-                )
-                PlaybackControl(
-                    id = "vod.ctl.pause",
-                    label = if (playback.playing) "暂停" else "继续",
-                    onSelect = { controller.togglePause() },
-                )
-                PlaybackControl(
-                    id = "vod.ctl.forward",
-                    label = "+30s",
-                    onSelect = { controller.seekTo(playback.positionMs + SEEK_STEP_MS) },
-                )
-                if (playback.error != null) {
-                    Text(
-                        text = "播放失败：${playback.error}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MyTvColors.error,
-                        modifier =
-                            Modifier.uiNode(
-                                id = "vod.error",
-                                role = "TEXT",
-                                text = { playback.error },
-                                focusable = false,
-                            ),
-                    )
-                    PlaybackControl(
-                        id = "vod.ctl.retry",
-                        label = "重试",
-                        onSelect = { controller.retry() },
-                    )
-                    if (lines.size > 1) {
-                        PlaybackControl(
-                            id = "vod.ctl.nextLine",
-                            label = "下一条线路",
-                            onSelect = {
-                                val current = selected
-                                val source = activeSource
-                                val next = lines.firstOrNull { it.index == activeLine + 1 }
-                                if (current != null && source != null && next != null) {
-                                    activeLine = next.index
-                                    playEpisode(
-                                        current,
-                                        source,
-                                        playingEpisode.coerceAtLeast(1),
-                                        next.index,
-                                        controller.state.positionMs,
-                                        false,
-                                    )
-                                }
-                            },
-                        )
-                    }
-                }
-                SeekBar(
-                    positionMs = playback.positionMs,
-                    durationMs = playback.durationMs,
-                    onSeek = { controller.seekTo(it) },
-                )
-            }
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(VOD_VIDEO_HEIGHT_DP)
-                        .clip(RoundedCornerShape(MyTvRadius.md))
-                        .background(MyTvColors.surface),
-            ) {
-                AndroidView(
-                    factory = { context -> player.surfaceView(context) },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-
         Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.xl)) {
             Column(
                 modifier = Modifier.weight(GRID_WEIGHT).fillMaxSize(),
@@ -751,6 +734,154 @@ fun VodPage(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+private data class VodPlayerActions(
+    val onSeek: (Long) -> Unit,
+    val onTogglePause: () -> Unit,
+    val onRetry: () -> Unit,
+    val onNextLine: () -> Unit,
+    val onClose: () -> Unit,
+)
+
+@Composable
+private fun VodPlayerPanel(
+    state: VodPlaybackState,
+    player: ExoLivePlayer,
+    showNextLine: Boolean,
+    actions: VodPlayerActions,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(MyTvRadius.md))
+                .background(Color.Black)
+                .onKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyUp && event.key == Key.Back) {
+                        actions.onClose()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .uiNode(id = "vod.player", role = "PAGE", text = { "影视播放" }, focusable = false),
+    ) {
+        AndroidView(
+            factory = { context -> player.surfaceView(context) },
+            modifier = Modifier.fillMaxSize(),
+        )
+        Column(
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(MyTvColors.surface.copy(alpha = OVERLAY_ALPHA))
+                    .padding(horizontal = MyTvSpacing.md, vertical = MyTvSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(MyTvSpacing.xs),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+            ) {
+                Text(
+                    text = playbackLine(state),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (state.error == null) MyTvColors.success else MyTvColors.error,
+                    modifier =
+                        Modifier.uiNode(
+                            id = "vod.playback",
+                            role = "TEXT",
+                            text = { playbackLine(state) },
+                            focusable = false,
+                        ),
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                PlaybackControl(id = "vod.ctl.close", label = "返回列表", onSelect = actions.onClose)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+            ) {
+                SeekBar(
+                    positionMs = state.positionMs,
+                    durationMs = state.durationMs,
+                    onSeek = actions.onSeek,
+                )
+                PlaybackControl(
+                    id = "vod.ctl.back",
+                    label = "-30s",
+                    onSelect = { actions.onSeek((state.positionMs - SEEK_STEP_MS).coerceAtLeast(0)) },
+                )
+                PlaybackControl(
+                    id = "vod.ctl.pause",
+                    label = if (state.playing) "暂停" else "继续",
+                    onSelect = actions.onTogglePause,
+                )
+                PlaybackControl(
+                    id = "vod.ctl.forward",
+                    label = "+30s",
+                    onSelect = { actions.onSeek(state.positionMs + SEEK_STEP_MS) },
+                )
+            }
+        }
+        if (state.error != null) {
+            VodErrorPanel(
+                message = state.error,
+                showNextLine = showNextLine,
+                actions = actions,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VodErrorPanel(
+    message: String,
+    showNextLine: Boolean,
+    actions: VodPlayerActions,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(MyTvRadius.md)
+    Column(
+        modifier =
+            modifier
+                .widthIn(max = ERROR_PANEL_MAX_WIDTH_DP)
+                .clip(shape)
+                .background(MyTvColors.surface.copy(alpha = OVERLAY_ALPHA))
+                .border(MyTvFocus.ringWidth, MyTvColors.error, shape)
+                .padding(MyTvSpacing.lg)
+                .uiNode(id = "vod.error.root", role = "PANEL", text = { "播放失败" }, focusable = false),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+    ) {
+        Text(
+            text = "播放失败",
+            style = MaterialTheme.typography.titleMedium,
+            color = MyTvColors.error,
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.labelMedium,
+            color = MyTvColors.onSurfaceMuted,
+            modifier =
+                Modifier.uiNode(
+                    id = "vod.error",
+                    role = "TEXT",
+                    text = { message },
+                    focusable = false,
+                ),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
+            PlaybackControl(id = "vod.ctl.retry", label = "重试", onSelect = actions.onRetry)
+            if (showNextLine) {
+                PlaybackControl(id = "vod.ctl.nextLine", label = "下一条线路", onSelect = actions.onNextLine)
             }
         }
     }

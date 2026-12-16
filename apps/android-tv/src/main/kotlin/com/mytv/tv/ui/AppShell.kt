@@ -55,7 +55,7 @@ fun AppShell(
     // 切页时保证只有一路播放器在跑：离开影视停 VOD，离开直播停直播。
     LaunchedEffect(section) {
         if (section != NavSection.VOD) {
-            vodController.stop()
+            vodController.close()
         }
         if (section != NavSection.LIVE) {
             controller.reset()

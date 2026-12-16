@@ -105,6 +105,18 @@
 - 失败线路：同一条目 `line:1`（`broken.m3u8`，404）→ `state.vod.error=ERROR_CODE_IO_BAD_HTTP_STATUS: Source error`，未崩溃
 - 说明：`screencap` 在本机卡住被终止，未取得画面截图；VOD 出画证据为 VOD 页 `AndroidView(player.surfaceView)` + 解码器 1920x1080 起播 + position/duration 持续推进 + 活动音轨。
 
+## 播放器 UI（2026-12-16）
+
+播放中整页切到播放器：视频铺满内容区，底部叠半透明控制条，出错时视频中央浮层显示错误与重试。
+
+- 语义节点：`vod.player`（播放器容器）、`vod.playback`（标题/进度/线路）、`vod.progress`（进度条，左右键 ±30s）、
+  `vod.ctl.back` / `vod.ctl.pause` / `vod.ctl.forward`、`vod.ctl.close`（返回列表）、
+  `vod.error.root` / `vod.error`、`vod.ctl.retry`、`vod.ctl.nextLine`（多线路时）。
+- 返回：遥控器 BACK 或 `vod.ctl.close` 保存进度并回到浏览/搜索列表（不会退出应用）；离开影视页切到其他页也会关闭播放器。
+- 重试：页面有当前条目/来源时重新走插件解析播放地址（可修复过期 URL）并从当前进度续播；AI 直接播放等无页面上下文时按当前 URL 重试。
+- 实测（192.168.1.11）：`playVod` 后节点齐全；暂停 → `playing=false`、按钮变「继续」；`+30s` → position 235356→265356；
+  坏线路 3s 内出现 `vod.error.root` + `vod.ctl.retry`，重试后错误清空并重新请求；BACK/返回列表后 `vod.player` 消失、`vod.item.*` 恢复。
+
 ## 已知限制
 
 - `adb shell input text` 无法可靠注入 Compose BasicTextField（系统输入法行为因设备而异）；AI 用 `text` 动作一步写入，或用 `aiKeyboard` 唤起自绘键盘逐字符 `tap`。
@@ -114,6 +126,6 @@
 
 ## 待办
 
-- VOD 播放器 UI（进度条、暂停/快进按钮，目前只能键控/AI 控制）
-- 错误页与重试按钮（当前错误只体现在状态条颜色）
 - 多插件混排（同一部剧不同插件线路）
+- 控制条自动隐藏（当前常显，避免 AI 语义节点消失）
+- 选集分页（长剧集一次渲染过多时按需加载）
