@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,12 +24,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.mytv.core.plugins.InstalledPlugin
+import com.mytv.core.plugins.MarketIndexCodec
+import com.mytv.core.plugins.MarketLoadResult
+import com.mytv.core.plugins.MarketPlugin
+import com.mytv.core.plugins.PluginInstallResult
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.ui.uiNode
 import com.mytv.ui.theme.MyTvColors
@@ -36,12 +42,71 @@ import com.mytv.ui.theme.MyTvFocus
 import com.mytv.ui.theme.MyTvRadius
 import com.mytv.ui.theme.MyTvSpacing
 import kotlinx.coroutines.delay
+import kotlin.concurrent.thread
 
 @Composable
 fun PluginsPage() {
     val revision = PluginHost.revision
     val plugins = remember(revision) { PluginHost.list() }
     val versionCounts = remember(revision) { plugins.associate { it.id to PluginHost.versions(it.id).size } }
+    val installedVersions = remember(revision) { plugins.associate { it.id to it.version } }
+
+    val appContext = LocalContext.current.applicationContext
+    val marketPrefs = remember { appContext.getSharedPreferences(MARKET_PREFS, android.content.Context.MODE_PRIVATE) }
+    var marketUrl by remember { mutableStateOf(marketPrefs.getString(MARKET_URL_KEY, "").orEmpty()) }
+    var marketPlugins by remember { mutableStateOf<List<MarketPlugin>>(emptyList()) }
+    var marketStatus by remember { mutableStateOf("") }
+    var marketLoadedUrl by remember { mutableStateOf<String?>(null) }
+    var installingId by remember { mutableStateOf<String?>(null) }
+
+    val loadIndex: (String) -> Unit = { raw ->
+        val url = raw.trim()
+        if (url.isEmpty()) {
+            marketStatus = "请输入市场索引地址"
+        } else {
+            marketStatus = "加载索引…"
+            thread(name = "plugin-market-index") {
+                when (val result = PluginHost.loadMarketIndex(url)) {
+                    is MarketLoadResult.Success -> {
+                        marketPlugins = result.index.plugins
+                        marketLoadedUrl = url
+                        marketPrefs.edit().putString(MARKET_URL_KEY, url).apply()
+                        marketStatus = "已加载 ${result.index.plugins.size} 个插件条目（验签通过）"
+                    }
+                    is MarketLoadResult.Failure -> {
+                        marketPlugins = emptyList()
+                        marketLoadedUrl = null
+                        marketStatus = "加载失败：${result.code} ${result.message}"
+                    }
+                }
+            }
+        }
+    }
+
+    val installFromMarket: (MarketPlugin) -> Unit = { entry ->
+        val url = marketLoadedUrl ?: marketUrl.trim()
+        if (url.isEmpty()) {
+            marketStatus = "请先加载市场索引"
+        } else {
+            installingId = entry.id
+            marketStatus = "安装 ${entry.name.ifBlank { entry.id }} v${entry.version}…"
+            thread(name = "plugin-market-install") {
+                val result = PluginHost.installFromMarket(url, entry.id)
+                installingId = null
+                marketStatus =
+                    when (result) {
+                        is PluginInstallResult.Success -> "已安装 ${result.plugin.id} v${result.plugin.version}"
+                        is PluginInstallResult.Failure -> "安装失败：${result.code} ${result.message}"
+                    }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (marketUrl.isNotBlank()) {
+            loadIndex(marketUrl)
+        }
+    }
 
     val rootModifier =
         Modifier
@@ -66,6 +131,21 @@ fun PluginsPage() {
                 text = "已安装 ${plugins.size} 个 · 仅接受 Ed25519 验签通过的 .tvp",
                 style = MaterialTheme.typography.labelMedium,
                 color = MyTvColors.onSurfaceMuted,
+            )
+        }
+        item(key = "plugins.market") {
+            MarketCard(
+                state =
+                    MarketUiState(
+                        url = marketUrl,
+                        entries = marketPlugins,
+                        installedVersions = installedVersions,
+                        installingId = installingId,
+                        status = marketStatus,
+                    ),
+                onUrlChange = { marketUrl = it },
+                onLoad = { loadIndex(marketUrl) },
+                onInstall = installFromMarket,
             )
         }
         if (plugins.isEmpty()) {
@@ -97,6 +177,129 @@ fun PluginsPage() {
                     color = MyTvColors.onSurfaceMuted,
                     modifier = Modifier.padding(top = MyTvSpacing.md),
                 )
+            }
+        }
+    }
+}
+
+private data class MarketUiState(
+    val url: String,
+    val entries: List<MarketPlugin>,
+    val installedVersions: Map<String, String>,
+    val installingId: String?,
+    val status: String,
+)
+
+@Composable
+private fun MarketCard(
+    state: MarketUiState,
+    onUrlChange: (String) -> Unit,
+    onLoad: () -> Unit,
+    onInstall: (MarketPlugin) -> Unit,
+) {
+    val shape = RoundedCornerShape(MyTvRadius.md)
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(MyTvColors.surface)
+                .padding(MyTvSpacing.lg)
+                .uiNode(id = "plugins.market", role = "PANEL", text = { "插件市场" }, focusable = false),
+        verticalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+    ) {
+        Text(
+            text = "插件市场（签名索引）",
+            style = MaterialTheme.typography.titleSmall,
+            color = MyTvColors.primary,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+        ) {
+            SystemTextField(
+                spec =
+                    SystemTextFieldSpec(
+                        nodeId = "plugins.market.url",
+                        label = "索引地址",
+                        prefix = "settings.kb",
+                        placeholder = "http://host/index.json",
+                    ),
+                value = state.url,
+                onValueChange = onUrlChange,
+                onSubmit = { onLoad() },
+                modifier = Modifier.width(MARKET_URL_WIDTH_DP),
+            )
+            PluginChip(label = "加载索引", nodeId = "plugins.market.load", onClick = onLoad)
+        }
+        Text(
+            text = state.status.ifEmpty { "索引与插件包均需 Ed25519 验签；安装后可在此启停/回滚/卸载。" },
+            style = MaterialTheme.typography.labelSmall,
+            color =
+                if (state.status.startsWith("安装失败") || state.status.startsWith("加载失败")) {
+                    MyTvColors.error
+                } else {
+                    MyTvColors.onSurfaceMuted
+                },
+            modifier =
+                Modifier.uiNode(
+                    id = "plugins.market.status",
+                    role = "TEXT",
+                    text = { state.status },
+                    focusable = false,
+                ),
+        )
+        state.entries.forEach { entry ->
+            val installed = state.installedVersions[entry.id]
+            val label =
+                when {
+                    installed == null -> "安装"
+                    installed == entry.version -> "重装"
+                    MarketIndexCodec.compareVersions(installed, entry.version) < 0 -> "升级到 ${entry.version}"
+                    else -> "切换为 ${entry.version}"
+                }
+            val sizeSuffix = if (entry.size > 0) " · ${entry.size / BYTES_PER_KB} KB" else ""
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .uiNode(
+                            id = "plugins.market.item.${entry.id}",
+                            role = "LIST_ITEM",
+                            text = { entry.name.ifBlank { entry.id } },
+                            focusable = false,
+                        ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = entry.name.ifBlank { entry.id },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MyTvColors.onSurface,
+                    )
+                    Text(
+                        text =
+                            "${entry.id} · 索引 v${entry.version}" +
+                                (installed?.let { " · 已装 v$it" } ?: "") +
+                                sizeSuffix,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MyTvColors.onSurfaceMuted,
+                    )
+                }
+                if (state.installingId == entry.id) {
+                    Text(
+                        text = "安装中…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MyTvColors.warning,
+                    )
+                } else {
+                    PluginChip(
+                        label = label,
+                        nodeId = "plugins.market.install.${entry.id}",
+                        onClick = { onInstall(entry) },
+                    )
+                }
             }
         }
     }
@@ -213,4 +416,8 @@ internal fun PluginChip(
 }
 
 private val CHIP_BORDER = 1.dp
+private val MARKET_URL_WIDTH_DP = 520.dp
 private const val UNINSTALL_CONFIRM_MS = 4_000L
+private const val MARKET_PREFS = "mytv_plugin_market"
+private const val MARKET_URL_KEY = "indexUrl"
+private const val BYTES_PER_KB = 1024L

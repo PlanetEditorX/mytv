@@ -91,8 +91,21 @@ douban 0.2.0 `/search?q=matrix` 返回 3 条（仅 ASCII 关键词经 AI Bridge 
 同版本重复安装会保留多个 `<id>/<version>/` 目录；`list/versions` 按目录 mtime 选最新，mtime 相同可能选中旧目录（表现为「升到 0.2.0 但仍跑 0.1.0」）。
 升级插件时先 `uninstallPlugin` 再 `installPlugin`，或提升版本号。
 
+## 插件页 UI（nav.plugins）
+
+- 已装插件卡片：`plugin.<id>`、`plugin.<id>.toggle`（启用/停用）、`plugin.<id>.uninstall`
+  （二次确认 4 秒内再点一次）、有历史版本时显示回滚。
+- 插件市场面板 `plugins.market`：
+  - `plugins.market.url`（系统输入法输入索引地址，持久化到 `mytv_plugin_market/indexUrl`，
+    打开页面自动加载）、`plugins.market.load`（手动加载）、`plugins.market.status`（结果/失败原因）；
+  - 条目 `plugins.market.item.<id>` + `plugins.market.install.<id>`：按钮文案按版本比较为
+    「安装 / 重装 / 升级到 x / 切换为 x」（用 `MarketIndexCodec.compareVersions`，避免把降级写成升级）。
+
+真机实测（2026-12-17）：市场索引 2 条 → `已加载 2 个插件条目（验签通过）`；
+索引下载地址 404 时显示 `安装失败：E_OFFLINE HTTP 404`；修正后安装 douban 0.1.0 →
+`已安装 com.mytv.douban v0.1.0`，`state.plugins` 版本同步变化。
+
 ## 待办
 
-- 插件启停/卸载 UI（`PluginHost.setEnabled/uninstall` 已具备，页面未接）
-- 插件市场 UI（索引浏览/安装/回滚；当前仅 AI Bridge 动作）
 - 插件市场服务端（静态 index.json 已可用；缺审核/签名索引托管）
+- 市场 UI 支持回滚入口（当前回滚仍走 `rollbackPlugin` 动作）

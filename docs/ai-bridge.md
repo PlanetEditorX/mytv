@@ -50,6 +50,10 @@ Authorization。网页与电视设置页对源/配置的写操作走同一套 AI
 ## 语义与可观测性
 
 - UI 树节点 id 是稳定语义 id（`nav.live`、`page.live`、`channel.12`），AI 靠它定位，不靠坐标。
+- 节目单页：`nav.epg` → `page.epg`、`epg.source`、`epg.refresh`、`epg.status`、
+  `epg.channel.<channelId>`、`epg.programme.<channelId>.<startMs>`（点击切台回直播）。
+- 插件页：`page.plugins`、`plugin.<id>(.toggle/.uninstall/.rollback)`、`plugins.market`、
+  `plugins.market.url/.load/.status`、`plugins.market.item.<id>`、`plugins.market.install.<id>`。
 - 事件为单一信封，`data` 只允许 string/number/boolean；10 分钟 / 5000 条环形缓冲（`EventRingBuffer`）。
 - 诊断包脱敏：URL 仅保留 scheme+host+path；MAC/IMEI/序列号脱敏；Wi-Fi SSID 哈希。
 

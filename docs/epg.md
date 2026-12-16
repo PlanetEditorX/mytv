@@ -19,6 +19,17 @@ POST /v1/actions {"action":"resetEpg"}
 
 启动时优先读缓存（离线也有节目单），随后可用 `setEpg` 刷新。
 
+## 节目单页（nav.epg）
+
+- 左侧频道列表（`epg.channel.<channelId>`，显示正在播出/下一档），右侧当天节目时间轴
+  （`epg.programme.<channelId>.<startMs>`，`HH:mm` 起止、正在播出高亮）。
+- 点击频道或节目光块：切到该频道并跳回直播页（`controller.selectChannel` + `section = LIVE`）。
+- 顶部：`epg.source`（来源）、`epg.refresh`（手动刷新，远程地址未配置时提示去设置页）、
+  `epg.status`（刷新结果/失败原因）。
+- 每 30 秒刷新时钟；配置了远程 EPG 时每 30 分钟自动刷新一次。
+- 真实 EPG 只覆盖部分频道时，其余频道用 `EpgDemo` 逐频道兜底，避免整页空白
+  （`EpgGuide.entries` + `forChannel` 合并）。
+
 ## 演示回退
 
 未配置 EPG 时使用 `EpgDemo` 按时钟合成的两条节目（「正在播出 · <频道名>」/「下一档」），
@@ -29,11 +40,16 @@ POST /v1/actions {"action":"resetEpg"}
 ```
 setEpg http://192.168.1.24:18899/epg.xml → ok=true, programmes=3
 play demo-hls → ui/tree: player.epgNow = 远程 EPG · 测试流 A 正在播
+
+（2026-12-17）tap nav.epg → page.epg / epg.source / epg.refresh / epg.channel.* /
+epg.programme.*（真实 3 条 + 其余频道演示兜底）
+tap epg.refresh → epg.status = 已刷新 3 条节目
+tap epg.channel.CCTV5 → state.live.channelId = CCTV5，route = live
+tap epg.programme.CCTV5.<startMs> → 同上
 ```
 
 ## 待办
 
-- 节目单列表页（当天节目时间轴、点击切换）
 - 多源合并/去重、时间轴对齐
 - 服务器时区与设备时区不一致时的告警
-- 定时自动刷新（当前只有启动 + 手动）
+- 节目单页支持翻看多天（当前只展示当天）

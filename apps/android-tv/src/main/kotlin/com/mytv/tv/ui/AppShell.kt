@@ -22,6 +22,7 @@ import com.mytv.tv.bridge.BridgeController
 import com.mytv.tv.live.LiveController
 import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.ui.pages.AiKeyboardOverlay
+import com.mytv.tv.ui.pages.EpgPage
 import com.mytv.tv.ui.pages.LivePage
 import com.mytv.tv.ui.pages.PluginsPage
 import com.mytv.tv.ui.pages.SettingsActions
@@ -78,6 +79,14 @@ fun AppShell(
                         state = liveState,
                         player = player,
                         onToggleChannelScope = onToggleChannelScope,
+                    )
+                NavSection.EPG ->
+                    EpgPage(
+                        state = liveState,
+                        onWatchChannel = { channelId ->
+                            controller.selectChannel(channelId)
+                            section = NavSection.LIVE
+                        },
                     )
                 NavSection.VOD -> VodPage(controller = vodController, player = player)
                 NavSection.PLUGINS -> PluginsPage()
