@@ -8,6 +8,7 @@ import com.mytv.core.live.SupervisorOutput
 import com.mytv.core.live.SupervisorPhase
 import com.mytv.core.model.Channel
 import com.mytv.core.model.PlaybackFacts
+import com.mytv.core.protocol.EventLevel
 
 data class LiveChannelSummary(
     val id: String,
@@ -26,6 +27,7 @@ data class LiveUiState(
     val overlayVisible: Boolean = false,
     val errorCode: String? = null,
     val attempt: Int = 0,
+    val autoHops: Int = 0,
     val positionMs: Long = 0,
     val bufferedMs: Long = 0,
     val videoWidth: Int? = null,
@@ -44,6 +46,9 @@ class LiveSession(
     private var currentChannel: Channel? = null
     private var uiState: LiveUiState = LiveUiState()
     private var changeListener: (() -> Unit)? = null
+    private var autoHops: Int = 0
+    private val failedCycle: MutableSet<String> = mutableSetOf()
+    private var stableSinceMs: Long? = null
 
     fun setChangeListener(listener: (() -> Unit)?) {
         changeListener = listener
@@ -69,6 +74,7 @@ class LiveSession(
     fun load(channels: List<Channel>) {
         this.channels = channels
         currentChannel = null
+        resetFailover()
         uiState =
             LiveUiState(
                 channels = channels.map { LiveChannelSummary(it.id.value, it.name, it.group, it.lines.size) },
@@ -85,6 +91,7 @@ class LiveSession(
             return SupervisorOutput(SupervisorPhase.IDLE, SupervisorDecision.None)
         }
         currentChannel = channel
+        resetFailover()
         val output = supervisor.start(channel, nowMs)
         apply(channel, output, nowMs)
         return output
@@ -99,9 +106,71 @@ class LiveSession(
         if (target == null) {
             return SupervisorOutput(supervisor.phase, SupervisorDecision.None)
         }
+        resetFailover()
         val output = supervisor.switchTo(target.id, nowMs)
         apply(channel, output, nowMs)
         return output
+    }
+
+    /** 当前频道是否还能自动跳到下一个频道（次数上限内）。 */
+    fun canAutoAdvance(): Boolean = autoHops < MAX_AUTO_CHANNEL_HOPS
+
+    /**
+     * 下一个候选频道：按频道列表顺序循环查找，跳过本轮已经失败过的频道。
+     * 单频道列表或本轮全部试过时返回 null。
+     */
+    fun nextChannelId(): String? {
+        val current = currentChannel
+        val start = channels.indexOfFirst { it.id == current?.id }
+        if (current == null || start < 0 || channels.size <= 1) {
+            return null
+        }
+        return (1 until channels.size)
+            .map { channels[(start + it) % channels.size] }
+            .firstOrNull { it.id.value !in failedCycle }
+            ?.id
+            ?.value
+    }
+
+    /**
+     * 播放级失败后的自动跳台：当前频道无可用线路 / 连续失败降级时，跳到下一个频道。
+     * 达到次数上限或没有候选频道返回 null，由调用方回退到原频道退避重试。
+     */
+    fun autoAdvance(
+        nowMs: Long,
+        reason: String?,
+    ): SupervisorOutput? {
+        val current = currentChannel
+        val next = nextChannelId()?.let { id -> channels.firstOrNull { it.id.value == id } }
+        if (!canAutoAdvance() || current == null || next == null) {
+            return null
+        }
+        failedCycle += current.id.value
+        autoHops += 1
+        stableSinceMs = null
+        currentChannel = next
+        log.emit(
+            level = EventLevel.WARN,
+            module = "live",
+            event = "live.channel.auto_next",
+            channelId = next.id.value,
+            cause = reason,
+            data =
+                mapOf(
+                    "from" to current.id.value,
+                    "hops" to autoHops.toString(),
+                    "limit" to MAX_AUTO_CHANNEL_HOPS.toString(),
+                ),
+        )
+        val output = supervisor.start(next, nowMs)
+        apply(next, output, nowMs)
+        return output
+    }
+
+    private fun resetFailover() {
+        autoHops = 0
+        failedCycle.clear()
+        stableSinceMs = null
     }
 
     fun onFacts(
@@ -117,6 +186,14 @@ class LiveSession(
                 videoHeight = facts.height,
             )
         val output = supervisor.onFacts(facts, nowMs, online)
+        if (output.phase == SupervisorPhase.STABLE) {
+            val since = stableSinceMs
+            if (since != null && nowMs - since >= STABLE_RESET_MS) {
+                autoHops = 0
+                failedCycle.clear()
+                uiState = uiState.copy(autoHops = autoHops)
+            }
+        }
         currentChannel?.let { apply(it, output, nowMs) }
         return output
     }
@@ -139,6 +216,13 @@ class LiveSession(
         nowMs: Long,
     ) {
         val previousPhase = uiState.phase
+        if (output.phase == SupervisorPhase.STABLE) {
+            if (previousPhase != SupervisorPhase.STABLE) {
+                stableSinceMs = nowMs
+            }
+        } else {
+            stableSinceMs = null
+        }
         val lineId = supervisor.currentLine
         val index = channel.lines.indexOfFirst { it.id == lineId }
         val attempt =
@@ -156,6 +240,7 @@ class LiveSession(
                 overlayVisible = output.phase != SupervisorPhase.STABLE,
                 errorCode = output.errorCode,
                 attempt = attempt,
+                autoHops = autoHops,
             )
         SupervisorEvents.emit(
             log = log,
@@ -166,5 +251,13 @@ class LiveSession(
             previousPhase = previousPhase,
         )
         notifyChanged()
+    }
+
+    companion object {
+        /** 单轮自动跳台上限：未稳定播放时最多连续跳这么多个频道，防止重试风暴。 */
+        const val MAX_AUTO_CHANNEL_HOPS: Int = 3
+
+        /** 稳定播放达到该时长才重置跳台预算（短暂出画后报错不算恢复）。 */
+        const val STABLE_RESET_MS: Long = 10_000L
     }
 }

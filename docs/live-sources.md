@@ -46,6 +46,17 @@
 
 日志：`MYTV_SOURCE: channel probe: working=X dead=Y rest=Z`。
 
+## 播放级失败自动跳台（2026-12-16）
+
+预检只能看清单可达，真正的分片/解码失败在播放期才暴露。平台层在监督器之上加了一层频道级容错：
+
+- 触发时机：`SupervisorDecision.ShowError`（当前频道无可用线路）或 `SupervisorDecision.Reload`（`DEGRADED` 连续失败降级），都会先按 `retryAtMs` 退避（最小 1s），到点后若还有预算就 `LiveSession.autoAdvance` 跳到**频道列表中下一个**未在本轮失败过的频道；否则回到原频道按原退避重试。
+- 同频道内的「换下一条线路」仍由 `LineSupervisor.onFailure → bestCandidate(exclude=当前线路)` 完成；多线路频道连续失败 3 次进 `DEGRADED` 后才走频道级跳台。
+- 次数上限：单轮最多自动跳 **3** 次（`LiveSession.MAX_AUTO_CHANNEL_HOPS`）。用户手动选台 / 手动换线、或某频道**连续稳定播放 ≥10s**（`STABLE_RESET_MS`）才重置预算；短暂出画后报错不重置。
+- 没有下一个候选（单频道 / 本轮全部试过）时返回 `null`，不跳台，回退到原频道退避重试。
+- 可观测性：每次跳台写 `live.channel.auto_next` 事件（`channelId=新频道`，`cause=player_error/position_stalled/...`，`data={from,hops,limit}`），`/v1/events` 与 `MYTV_EVENT` logcat 均可见；`state.live.channelId` 随之变化。
+- 跳台期间 UI 仍走原有 `SwitchOverlay`（台名 / 线路 x/y / 阶段）；`live.positionMs`、`READY`、`STABLE` 单独都不作为出画证据，出画看 `state.live.resolution` 非空 + 解码器日志。
+
 ## 播放渲染（关键修复）
 
 之前 ExoPlayer 只跑状态机、没有挂 Surface，电视上只有文字、画面全黑。
@@ -59,8 +70,22 @@
 - `CCTV13` → `STABLE`、`resolution=1920x1080`、position 递增
 - `CCTV3` 首条地址不稳定（会短暂出画后报错），属上游地址问题
 - 4K 频道（湖南/浙江 4K）在当前盒子上解码失败，已排到列表尾部
-- 启动预检：`channel probe: working=24 dead=0 rest=24`（清单可达不等于分片可用）
+- 启动预检：`channel probe: working=24 dead=0 rest=24`（清单可达不等于分片不可用）
+
+### 2026-12-16 实测（本次改动后，192.168.1.11 / DBB3 Pro / Android 9 / armeabi-v7a）
+
+| 场景 | 实测结果 |
+|---|---|
+| 干净重启后 `state.channelCount` | 48，sources=`内置直播源（央视/卫视 + 调试）` |
+| CCTV13 首帧耗时 | 1368ms（`live.channel.select` 1797396424249 → `live.firstframe` 1797396425617） |
+| CCTV13 出画与解码器 | `STABLE`、`resolution=1920x1080`、`live.firstframe`、logcat `OMX.amlogic.avc.decoder.awesome ... setting surface generation`（Media3 1.4.1） |
+| CCTV13 播放时长 | 连续 16s position 递增 800→17260（本轮干净重启后的 12s 轮询同样 STABLE，0→12581） |
+| 声音通路 | `dumpsys media.audio_flinger`：输出线程 `Standby: no`、1 条活动音轨（client=com.mytv.app，44100Hz 立体声 PCM、underruns 0）；实际听感未远程确认 |
+| CCTV3 换台跳台 | 短播 4.2s 后 `position_stalled` → `live.error E_NO_LINE_AVAILABLE` → 约 1.5s 后 `live.channel.auto_next cctv13`（`data.from=cctv3, hops=1, limit=3`）→ `STABLE 1920x1080` |
+| 死源 5 频道（`测试台1..5`，127.0.0.1:9） | 依次自动跳 `测试台1→2→3→4`，`hops=1,2,3`；第 3 次后 `canAutoAdvance=false`，停留在 `测试台4` 走原频道退避重试（`PROBING↔RECOVERING`），未出现第 4 次 `auto_next` |
+| 遥控焦点 / 遮挡 | `tap channel.cctv13` 起播；探测期 UI 树有 `overlay.root/channel/line/phase`，`STABLE` 后清空；`DPAD_RIGHT` 后 focused=`channel.cctv3` |
+| AI 冒烟 | `node tools/ai-smoke/run.mjs --channel cctv13` 10/10 通过（含 pause→看门狗停滞→自愈 STABLE） |
 
 ## 覆盖源
 
-设置页 / AI `setSource`、`setSources` 仍可覆盖内置源；`resetSource` 回到在线内置清单。
+设置页 / AI `setSource`、`setSources` 仍可覆盖内置源；`resetSource` 回到内置**离线快照**（assets，默认 3 个频道），完整在线 48 频道需重启 App 触发 `loadStartup()` 在线拉取。

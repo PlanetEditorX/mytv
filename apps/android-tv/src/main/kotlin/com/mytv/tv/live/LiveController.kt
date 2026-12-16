@@ -22,12 +22,23 @@ class LiveController(
     private var playsInWindow = 0
     private var windowStartMs = 0L
     private var lastChannelId: String? = null
+    private var pendingAutoHop = false
+    private var pendingReason: String? = null
 
     private val retryRunnable =
         Runnable {
             retryScheduled = false
             if (lastChannelId == null) {
                 return@Runnable
+            }
+            if (pendingAutoHop) {
+                pendingAutoHop = false
+                val output = session.autoAdvance(now(), pendingReason)
+                if (output != null) {
+                    lastChannelId = session.state.selectedChannelId
+                    handle(output)
+                    return@Runnable
+                }
             }
             handle(session.retry(now()))
         }
@@ -82,11 +93,12 @@ class LiveController(
         when (output.decision) {
             is SupervisorDecision.Play -> {
                 retryScheduled = false
+                pendingAutoHop = false
                 active = true
                 playCurrentLine()
             }
-            SupervisorDecision.Reload -> scheduleRetry(output.retryAtMs)
-            SupervisorDecision.ShowError -> scheduleRetry(output.retryAtMs)
+            SupervisorDecision.Reload -> scheduleRetry(output)
+            SupervisorDecision.ShowError -> scheduleRetry(output)
             SupervisorDecision.None -> Unit
         }
     }
@@ -114,19 +126,26 @@ class LiveController(
         return playsInWindow <= MAX_PLAYS_PER_MINUTE
     }
 
-    private fun scheduleRetry(retryAtMs: Long?) {
+    /**
+     * 播放级失败（ShowError / DEGRADED Reload）统一退避到 retryAtMs：
+     * 预算内且有下一个候选频道就自动跳台，否则回到原频道按退避重试。
+     */
+    private fun scheduleRetry(output: SupervisorOutput) {
         if (retryScheduled) {
             return
         }
         retryScheduled = true
         player.stop()
-        val target = retryAtMs ?: (now() + DEFAULT_RETRY_MS)
+        pendingAutoHop = session.canAutoAdvance() && session.nextChannelId() != null
+        pendingReason = output.reason?.name?.lowercase() ?: output.errorCode ?: "playback_failed"
+        val target = output.retryAtMs ?: (now() + DEFAULT_RETRY_MS)
         val delay = (target - now()).coerceAtLeast(MIN_RETRY_MS)
         handler.postDelayed(retryRunnable, delay)
     }
 
     private fun cancelRetry() {
         retryScheduled = false
+        pendingAutoHop = false
         handler.removeCallbacks(retryRunnable)
     }
 

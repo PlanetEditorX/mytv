@@ -17,6 +17,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -214,5 +215,154 @@ class LiveSessionTest {
         val error = session.events(0, 50).firstOrNull { it.event == "live.error" }
         assertTrue(error != null)
         assertEquals(ErrorCodes.NO_LINE_AVAILABLE, error.errorCode)
+    }
+
+    @Test
+    fun autoAdvanceJumpsToNextChannelAndEmitsEvent() {
+        val log = DiagnosticsLog(clock = { 2_000 })
+        val session = LiveSession(LineSupervisor(), log)
+        session.load(
+            listOf(
+                channel("c1", "C1", listOf("l1")),
+                channel("c2", "C2", listOf("l2")),
+                channel("c3", "C3", listOf("l3")),
+            ),
+        )
+        session.selectChannel("c1", nowMs = 0)
+        val failed = session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 1_000)
+        assertEquals(ErrorCodes.NO_LINE_AVAILABLE, failed.errorCode)
+
+        val output = session.autoAdvance(nowMs = 2_000, reason = "player_error")
+        assertNotNull(output)
+        assertEquals("c2", session.state.selectedChannelId)
+        assertEquals(1, session.state.autoHops)
+        assertEquals("l2", assertIs<SupervisorDecision.Play>(output.decision).lineId.value)
+        val event = session.events(0, 50).firstOrNull { it.event == "live.channel.auto_next" }
+        assertNotNull(event)
+        assertEquals("c2", event.channelId)
+        assertEquals("player_error", event.cause)
+        assertEquals("c1", event.data["from"]?.toString()?.trim('"'))
+    }
+
+    @Test
+    fun autoAdvanceStopsAtHopLimit() {
+        val session = session()
+        session.load(
+            listOf(
+                channel("c1", "C1", listOf("l1")),
+                channel("c2", "C2", listOf("l2")),
+                channel("c3", "C3", listOf("l3")),
+                channel("c4", "C4", listOf("l4")),
+                channel("c5", "C5", listOf("l5")),
+            ),
+        )
+        session.selectChannel("c1", nowMs = 0)
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 1_000)
+        assertNotNull(session.autoAdvance(nowMs = 2_000, reason = "player_error"))
+        assertEquals("c2", session.state.selectedChannelId)
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 3_000)
+        assertNotNull(session.autoAdvance(nowMs = 4_000, reason = "player_error"))
+        assertEquals("c3", session.state.selectedChannelId)
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 5_000)
+        assertNotNull(session.autoAdvance(nowMs = 6_000, reason = "player_error"))
+        assertEquals("c4", session.state.selectedChannelId)
+        assertEquals(3, session.state.autoHops)
+        assertFalse(session.canAutoAdvance())
+
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 7_000)
+        assertNull(session.autoAdvance(nowMs = 8_000, reason = "player_error"))
+        assertEquals("c4", session.state.selectedChannelId)
+    }
+
+    @Test
+    fun autoAdvanceBudgetResetsAfterStableHold() {
+        val session = session()
+        session.load(
+            listOf(
+                channel("c1", "C1", listOf("l1")),
+                channel("c2", "C2", listOf("l2")),
+                channel("c3", "C3", listOf("l3")),
+                channel("c4", "C4", listOf("l4")),
+                channel("c5", "C5", listOf("l5")),
+            ),
+        )
+        session.selectChannel("c1", nowMs = 0)
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 1_000)
+        session.autoAdvance(nowMs = 2_000, reason = "player_error")
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 3_000)
+        session.autoAdvance(nowMs = 4_000, reason = "player_error")
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 5_000)
+        session.autoAdvance(nowMs = 6_000, reason = "player_error")
+        assertFalse(session.canAutoAdvance())
+
+        session.onFacts(facts(positionMs = 100), nowMs = 7_000)
+        session.onFacts(facts(positionMs = 200), nowMs = 8_000)
+        session.onFacts(facts(positionMs = 300), nowMs = 18_000)
+        assertTrue(session.canAutoAdvance())
+        assertEquals(0, session.state.autoHops)
+
+        val failed = session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 19_000)
+        assertEquals(ErrorCodes.NO_LINE_AVAILABLE, failed.errorCode)
+        assertNotNull(session.autoAdvance(nowMs = 20_000, reason = "player_error"))
+        assertEquals("c5", session.state.selectedChannelId)
+    }
+
+    @Test
+    fun userSelectResetsAutoHopBudget() {
+        val session = session()
+        session.load(
+            listOf(
+                channel("c1", "C1", listOf("l1")),
+                channel("c2", "C2", listOf("l2")),
+                channel("c3", "C3", listOf("l3")),
+                channel("c4", "C4", listOf("l4")),
+            ),
+        )
+        session.selectChannel("c1", nowMs = 0)
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 1_000)
+        session.autoAdvance(nowMs = 2_000, reason = "player_error")
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 3_000)
+        session.autoAdvance(nowMs = 4_000, reason = "player_error")
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 5_000)
+        session.autoAdvance(nowMs = 6_000, reason = "player_error")
+        assertFalse(session.canAutoAdvance())
+
+        session.selectChannel("c1", nowMs = 8_000)
+        assertTrue(session.canAutoAdvance())
+        assertEquals(0, session.state.autoHops)
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 9_000)
+        assertNotNull(session.autoAdvance(nowMs = 10_000, reason = "player_error"))
+        assertEquals("c2", session.state.selectedChannelId)
+    }
+
+    @Test
+    fun autoAdvanceSkipsChannelsAlreadyFailedInCycle() {
+        val session = session()
+        session.load(
+            listOf(
+                channel("c1", "C1", listOf("l1")),
+                channel("c2", "C2", listOf("l2")),
+            ),
+        )
+        session.selectChannel("c1", nowMs = 0)
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 1_000)
+        assertNotNull(session.autoAdvance(nowMs = 2_000, reason = "player_error"))
+        assertEquals("c2", session.state.selectedChannelId)
+
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 3_000)
+        assertNull(session.nextChannelId())
+        assertNull(session.autoAdvance(nowMs = 4_000, reason = "player_error"))
+        assertEquals("c2", session.state.selectedChannelId)
+    }
+
+    @Test
+    fun autoAdvanceReturnsNullWithSingleChannel() {
+        val session = session()
+        session.load(listOf(channel("c1", "C1", listOf("l1"))))
+        session.selectChannel("c1", nowMs = 0)
+        session.onFacts(facts(positionMs = 0, lastError = "boom"), nowMs = 1_000)
+        assertNull(session.nextChannelId())
+        assertNull(session.autoAdvance(nowMs = 2_000, reason = "player_error"))
+        assertEquals("c1", session.state.selectedChannelId)
     }
 }

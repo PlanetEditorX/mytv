@@ -45,10 +45,19 @@ IDLE ──start()──► PROBING ──首帧──► STABLE
 | 降级 | 连续失败 3 次 → 只重载当前线路，不再跨源 |
 | 自愈 | 网络恢复 / 频道切换 / 回前台 → 重新评估并重探 |
 
+## 频道级容错（平台层，2026-12-16）
+
+监督器本身只负责「当前频道内选线/换线」。频道级兜底在 `LiveSession.autoAdvance` + `LiveController.scheduleRetry`：
+
+- 触发：`ShowError`（无可用线路）或 `DEGRADED` 的 `Reload` 决策；先按 `retryAtMs`（最小 1s）退避，到点再动作。
+- 动作：预算内且有下一个未失败频道 → 跳到下一个频道（`live.channel.auto_next` 事件，`data.from/hops/limit`）；否则回退 `session.retry()` 在原频道退避重试。
+- 上限：单轮 3 次（`MAX_AUTO_CHANNEL_HOPS`）；用户选台/手动换线，或稳定播放 ≥10s（`STABLE_RESET_MS`）重置。
+- 防风暴：仍走 `LiveController.allowPlay()` 的 60s/8 次保险与 `retryAtMs`；`ExoLivePlayer` 未改动。
+
 ## 事件（P1 接入时发）
 
 `live.line.probe.result`、`live.firstframe`、`live.watchdog.trigger`（带 `cause`）、
-`live.line.switch.begin/success/fail`、`live.circuit.open/close`、`live.supervisor.transition`、`live.error`。
+`live.line.switch.begin/success/fail`、`live.circuit.open/close`、`live.supervisor.transition`、`live.error`、`live.channel.auto_next`。
 
 ## 测试
 
@@ -57,3 +66,4 @@ IDLE ──start()──► PROBING ──首帧──► STABLE
 - `LineScorerTest`：分辨率/优先级/成功率/新鲜度/熔断/排序（7）
 - `WatchdogTest`：position 停滞、无首帧、播放器错误、断网、空缓冲、暂停不误判（7）
 - `LineSupervisorTest`：选线、首帧转 STABLE、停滞换线、快速失败回退、连续失败熔断、全部熔断报错、降级重载、断网换线、网络恢复重探、手动换线、未知线路拒绝、reset（12）
+- `LiveSessionTest`：会话状态/换线/事件（10）+ 自动跳台（6：下一频道+事件、3 次上限、稳定 10s 重置、用户选台重置、跳过本轮已失败频道、单频道返回 null）

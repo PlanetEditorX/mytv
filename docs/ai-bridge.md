@@ -136,6 +136,6 @@ curl -s "http://192.168.1.11:8686/v1/events?sinceSeq=0&limit=20" \
 
 ## 已知限制（当前）
 
-- 播放器尚未接 Media3：`state.live.positionMs/bufferedMs` 恒为 0，监督器只能收到「无事实」状态，卡死检测要等 P1-3b。
-- `/v1/diagnostics/bundle` 未实现；`/v1/stream`（WS）未实现。
+- 播放器已接 Media3：`state.live.positionMs/bufferedMs/resolution` 来自真实 `ExoLivePlayer` 采样（`resolution` 非空可证明出画）；`playback` 仍由 `SupervisorPhase` 映射，不等于硬解一定出画。
+- `/v1/stream`（WS）未实现。
 
