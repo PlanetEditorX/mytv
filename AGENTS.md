@@ -59,4 +59,4 @@ adb -s 192.168.1.11:5555 exec-out run-as com.mytv.app cat /data/data/com.mytv.ap
 
 ## 6. 文档索引
 
-`docs/` 下：`protocol-v0-checklist.md`、`live-supervisor.md`、`ai-bridge.md`、`plugins.md`、`plugin-runtime.md`、`epg.md`、`vod.md`、`performance-baseline.md`、`network-cut-test.md`、`p1-status.md`、`adr/`。
+`docs/` 下：`protocol-v0-checklist.md`、`live-supervisor.md`、`live-sources.md`、`ai-bridge.md`、`plugins.md`、`plugin-runtime.md`、`epg.md`、`vod.md`、`performance-baseline.md`、`network-cut-test.md`、`p1-status.md`、`adr/`。

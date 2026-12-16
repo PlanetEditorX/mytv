@@ -81,8 +81,15 @@ class SourceRepository(
     }
 
     fun loadBuiltIn(): List<Channel> {
-        val text = context.assets.open(BUILT_IN_ASSET).bufferedReader().use { it.readText() }
-        return PlaylistParser.parse(text)
+        val bodies =
+            BUILT_IN_ASSETS.mapNotNull { asset ->
+                runCatching {
+                    context.assets.open(asset).bufferedReader().use { it.readText() }
+                }.getOrNull()?.lineSequence()
+                    ?.filterNot { it.trim().equals("#EXTM3U", ignoreCase = true) }
+                    ?.joinToString("\n")
+            }
+        return PlaylistParser.parse("#EXTM3U\n" + bodies.joinToString("\n"))
     }
 
     /**
@@ -187,10 +194,10 @@ class SourceRepository(
 
     companion object {
         private const val TAG = "MYTV_SOURCE"
-        private const val BUILT_IN_ASSET = "demo.m3u"
+        private val BUILT_IN_ASSETS = listOf("builtin-iptv.m3u", "builtin-overseas.m3u", "demo.m3u")
         private const val ALIAS_ASSET = "channel_name_alias.json"
         private const val DEFAULTS_ASSET = "default-sources.json"
-        const val BUILT_IN_LABEL: String = "内置演示源（assets/demo.m3u）"
+        const val BUILT_IN_LABEL: String = "内置直播源（IPTV + 海外 + 演示）"
         private const val KEY_URL = "sourceUrl"
         private const val KEY_URLS = "sourceUrls"
         private const val TIMEOUT_MS = 8_000

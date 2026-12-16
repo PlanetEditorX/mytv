@@ -551,6 +551,7 @@ class BridgeController(
         return buildString {
             append("{\"schemaVersion\":1,\"ts\":${System.currentTimeMillis()}")
             append(",\"revision\":$revision")
+            append(",\"channelCount\":${session.state.channels.size}")
             append(",\"app\":{\"version\":$version,\"buildType\":\"debug\",\"buildId\":\"dev\"}")
             append(",\"device\":{\"model\":${BridgeJson.str(Build.MODEL)}")
             append(",\"sdkInt\":${Build.VERSION.SDK_INT},\"abi\":${BridgeJson.str(abi)}")
