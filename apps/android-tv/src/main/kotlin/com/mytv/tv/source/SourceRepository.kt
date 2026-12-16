@@ -9,6 +9,8 @@ import com.mytv.core.playlist.PlaylistParser
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * 源管理：内置 assets 源 + 远程 URL 源（AI Bridge setSource / setSources 驱动）。
@@ -67,7 +69,7 @@ class SourceRepository(
                 return channels
             }
         }
-        return loadBuiltIn()
+        return loadRemoteBuiltIn()
     }
 
     /** 当前实际生效的源列表（用于状态/管理页展示）；空表示内置应急源。 */
@@ -91,6 +93,101 @@ class SourceRepository(
             }
         return PlaylistParser.parse("#EXTM3U\n" + bodies.joinToString("\n"))
     }
+
+    /**
+     * 在线内置源：启动时拉取 akiralereal/iptv 的 IPTV.m3u / 海外 / 网络分享，
+     * 逐源走 GitHub 镜像回退，成功写缓存；全部失败用上次缓存，再失败用 assets 快照。
+     */
+    fun loadRemoteBuiltIn(): List<Channel> {
+        val pool = Executors.newFixedThreadPool(REMOTE_SOURCES.size)
+        val bodies =
+            try {
+                val futures =
+                    REMOTE_SOURCES.map { source ->
+                        pool.submit<String?> { fetchRemotePlaylist(source) }
+                    }
+                futures.mapNotNull { future ->
+                    runCatching { future.get(REMOTE_TOTAL_TIMEOUT_SEC, TimeUnit.SECONDS) }.getOrNull()
+                }
+            } finally {
+                pool.shutdownNow()
+            }
+        val demo =
+            runCatching { context.assets.open("demo.m3u").bufferedReader().use { it.readText() } }.getOrNull()
+        val allBodies = bodies + listOfNotNull(demo)
+        val parsed =
+            if (allBodies.isEmpty()) {
+                emptyList()
+            } else {
+                PlaylistParser.parse(
+                    "#EXTM3U\n" +
+                        allBodies.joinToString("\n") { body ->
+                            body.lineSequence()
+                                .filterNot { it.trim().equals("#EXTM3U", ignoreCase = true) }
+                                .joinToString("\n")
+                        },
+                )
+            }
+        val channels =
+            parsed
+                .ifEmpty { loadBuiltIn() }
+                .mapNotNull { channel ->
+                    val lines = channel.lines.filterNot { line -> isExpired(line.url) }
+                    if (lines.isEmpty()) null else channel.copy(lines = lines)
+                }
+        return channels.filterNot { isUltraHd(it.name) } + channels.filter { isUltraHd(it.name) }
+    }
+
+    /** 丢弃带 expire=<秒级时间戳> 且已过期的线路；频道没有任何可用线路时整条移除。 */
+    private fun isExpired(url: String): Boolean {
+        val raw = EXPIRE_PARAM.find(url)?.groupValues?.get(1)?.toLongOrNull() ?: return false
+        return raw * MILLIS_PER_SECOND < System.currentTimeMillis()
+    }
+
+    /** 4K/2160 频道排到最后：部分 TV 盒子解码不了 HEVC 4K，避免默认第一个就报错。 */
+    private fun isUltraHd(name: String): Boolean = name.contains("4K", ignoreCase = true) || name.contains("2160")
+
+    private fun fetchRemotePlaylist(source: RemoteSource): String? {
+        var fetched: String? = null
+        for (candidate in mirrorCandidates(source.url)) {
+            if (fetched != null) {
+                break
+            }
+            val text =
+                runCatching { fetchText(candidate, REMOTE_TIMEOUT_MS) }
+                    .onFailure { Log.w(TAG, "builtin fetch failed: ${source.name} $candidate ${it.message}") }
+                    .getOrNull()
+            if (!text.isNullOrBlank() && text.contains("#EXTINF")) {
+                prefs.edit().putString(cacheKey(source.url), text).apply()
+                Log.i(TAG, "builtin fetched: ${source.name} ${text.length} bytes")
+                fetched = text
+            }
+        }
+        val cached = prefs.getString(cacheKey(source.url), null)?.takeIf { it.contains("#EXTINF") }
+        if (fetched == null && cached != null) {
+            Log.i(TAG, "builtin cache used: ${source.name}")
+        }
+        val fallback =
+            source.fallbackAsset?.let { asset ->
+                runCatching { context.assets.open(asset).bufferedReader().use { it.readText() } }.getOrNull()
+            }
+        if (fetched == null && cached == null) {
+            Log.i(TAG, "builtin snapshot used: ${source.name}")
+        }
+        return fetched ?: cached ?: fallback
+    }
+
+    private fun mirrorCandidates(raw: String): List<String> =
+        buildList {
+            add(raw)
+            if (raw.contains("raw.githubusercontent.com")) {
+                add(raw.replace(GH_RAW, GHFAST + GH_RAW))
+                add(raw.replace(GH_RAW, GH_PROXY + GH_RAW))
+                add(raw.replace(GH_RAW, JSDELIVR_GH).replace("/refs/heads/", "@"))
+            }
+        }
+
+    private fun cacheKey(url: String): String = "builtin:$url"
 
     /**
      * 加载远程源：逐个抓取后跨源聚合；单个源失败不影响其他源，全部失败才抛错。
@@ -127,6 +224,12 @@ class SourceRepository(
     private data class DefaultGroups(
         val main: List<String>,
         val backup: List<String>,
+    )
+
+    private data class RemoteSource(
+        val name: String,
+        val url: String,
+        val fallbackAsset: String?,
     )
 
     /** 读取 assets/default-sources.json 的主/备源；缺文件或格式错误时视为空。 */
@@ -175,12 +278,16 @@ class SourceRepository(
         }.onFailure { Log.w(TAG, "alias load failed: ${it.message}") }
             .getOrDefault(emptyMap())
 
-    private fun fetchText(url: String): String {
+    private fun fetchText(
+        url: String,
+        timeoutMs: Int = TIMEOUT_MS,
+    ): String {
         val connection = URL(url).openConnection() as HttpURLConnection
-        connection.connectTimeout = TIMEOUT_MS
-        connection.readTimeout = TIMEOUT_MS
+        connection.connectTimeout = timeoutMs
+        connection.readTimeout = timeoutMs
         connection.instanceFollowRedirects = true
         connection.requestMethod = "GET"
+        connection.setRequestProperty("User-Agent", "mytv/0.1")
         return try {
             val code = connection.responseCode
             if (code !in HTTP_OK_MIN..HTTP_OK_MAX) {
@@ -195,9 +302,40 @@ class SourceRepository(
     companion object {
         private const val TAG = "MYTV_SOURCE"
         private val BUILT_IN_ASSETS = listOf("builtin-iptv.m3u", "builtin-overseas.m3u", "demo.m3u")
+        private val REMOTE_SOURCES =
+            listOf(
+                RemoteSource(
+                    name = "合集精选",
+                    url = "https://raw.githubusercontent.com/zilong7728/Collect-IPTV/refs/heads/main/best_sorted.m3u8",
+                    fallbackAsset = null,
+                ),
+                RemoteSource(
+                    name = "精选",
+                    url = "https://raw.githubusercontent.com/akiralereal/iptv/refs/heads/main/IPTV.m3u",
+                    fallbackAsset = "builtin-iptv.m3u",
+                ),
+                RemoteSource(
+                    name = "海外",
+                    url = "https://raw.githubusercontent.com/akiralereal/iptv/refs/heads/main/IPTV-overseas.m3u",
+                    fallbackAsset = "builtin-overseas.m3u",
+                ),
+                RemoteSource(
+                    name = "网络分享",
+                    url = "https://raw.githubusercontent.com/akiralereal/iptv/main/from-the-web/from-the-web.m3u",
+                    fallbackAsset = null,
+                ),
+            )
         private const val ALIAS_ASSET = "channel_name_alias.json"
         private const val DEFAULTS_ASSET = "default-sources.json"
-        const val BUILT_IN_LABEL: String = "内置直播源（IPTV + 海外 + 演示）"
+        private const val REMOTE_TIMEOUT_MS = 4_000
+        private const val REMOTE_TOTAL_TIMEOUT_SEC = 12L
+        private const val GH_RAW = "https://raw.githubusercontent.com/"
+        private const val GHFAST = "https://ghfast.top/"
+        private const val GH_PROXY = "https://gh-proxy.com/"
+        private const val JSDELIVR_GH = "https://gcore.jsdelivr.net/gh/"
+        private val EXPIRE_PARAM = Regex("[?&]expire=(\\d+)")
+        private const val MILLIS_PER_SECOND = 1_000L
+        const val BUILT_IN_LABEL: String = "内置直播源（在线 IPTV/海外/网络分享）"
         private const val KEY_URL = "sourceUrl"
         private const val KEY_URLS = "sourceUrls"
         private const val TIMEOUT_MS = 8_000

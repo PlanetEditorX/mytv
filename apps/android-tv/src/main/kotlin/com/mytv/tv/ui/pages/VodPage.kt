@@ -47,9 +47,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.mytv.core.plugins.InstalledPlugin
+import com.mytv.platform.player.ExoLivePlayer
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.ui.uiNode
 import com.mytv.tv.vod.VodController
@@ -71,6 +73,7 @@ private const val MS_PER_SECOND = 1_000L
 private const val SEEK_STEP_MS = 30_000L
 private val PROGRESS_WIDTH_DP = 240.dp
 private val SEEK_HEIGHT_DP = 40.dp
+private val VOD_VIDEO_HEIGHT_DP = 260.dp
 
 private val PROGRESS_HEIGHT_DP = 8.dp
 private const val SECONDS_PER_MINUTE = 60L
@@ -85,7 +88,10 @@ private const val MAX_HISTORY = 8
 private val HOT_WORDS = listOf("电影", "电视剧", "动漫", "综艺", "高分")
 
 @Composable
-fun VodPage(controller: VodController) {
+fun VodPage(
+    controller: VodController,
+    player: ExoLivePlayer,
+) {
     val revision = PluginHost.revision
     val enabledPlugins = remember(revision) { PluginHost.list().filter { it.enabled } }
     val defaultPlugin = remember(revision) { pickDefaultPlugin(enabledPlugins) }
@@ -549,6 +555,19 @@ fun VodPage(controller: VodController) {
                     positionMs = playback.positionMs,
                     durationMs = playback.durationMs,
                     onSeek = { controller.seekTo(it) },
+                )
+            }
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(VOD_VIDEO_HEIGHT_DP)
+                        .clip(RoundedCornerShape(MyTvRadius.md))
+                        .background(MyTvColors.surface),
+            ) {
+                AndroidView(
+                    factory = { context -> player.surfaceView(context) },
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }

@@ -28,11 +28,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.mytv.core.live.SupervisorPhase
 import com.mytv.feature.live.LiveChannelSummary
 import com.mytv.feature.live.LiveUiState
+import com.mytv.platform.player.ExoLivePlayer
 import com.mytv.tv.epg.EpgDemo
 import com.mytv.tv.epg.EpgHost
 import com.mytv.tv.live.LiveController
@@ -47,6 +49,7 @@ import kotlinx.coroutines.delay
 fun LivePage(
     controller: LiveController,
     state: LiveUiState,
+    player: ExoLivePlayer,
 ) {
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -103,7 +106,18 @@ fun LivePage(
                 .clip(RoundedCornerShape(MyTvRadius.lg))
                 .background(MyTvColors.surface)
         Box(modifier = stageModifier, contentAlignment = Alignment.Center) {
-            PlayerStage(state = state, currentProgram = currentProgram?.title)
+            AndroidView(
+                factory = { context -> player.surfaceView(context) },
+                modifier = Modifier.fillMaxSize(),
+            )
+            val showOverlay =
+                state.selectedChannelId == null ||
+                    state.errorCode != null ||
+                    state.overlayVisible ||
+                    state.phase != SupervisorPhase.STABLE
+            if (showOverlay) {
+                PlayerStage(state = state, currentProgram = currentProgram?.title)
+            }
         }
     }
 }

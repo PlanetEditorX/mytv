@@ -1,14 +1,21 @@
 package com.mytv.platform.player
 
 import android.content.Context
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import com.mytv.core.model.PlaybackFacts
 
 /**
@@ -25,6 +32,25 @@ class ExoLivePlayer(
     private var lastError: String? = null
     private var videoWidth: Int? = null
     private var videoHeight: Int? = null
+    private var surface: PlayerView? = null
+
+    /**
+     * 给 Compose 用的视频 Surface。同一时刻只有一个 PlayerView，
+     * 切页时从旧 parent 摘下再挂到新页面，避免两个 Surface 抢解码器。
+     */
+    @OptIn(UnstableApi::class)
+    fun surfaceView(context: Context): View {
+        val view =
+            surface ?: PlayerView(context).apply {
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                setShutterBackgroundColor(Color.BLACK)
+            }
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.player = player
+        surface = view
+        return view
+    }
 
     private val ticker =
         object : Runnable {
@@ -68,6 +94,7 @@ class ExoLivePlayer(
         instance.prepare()
         instance.playWhenReady = true
         player = instance
+        surface?.player = instance
         mainHandler.post(ticker)
     }
 
@@ -93,6 +120,7 @@ class ExoLivePlayer(
 
     fun release() {
         mainHandler.removeCallbacks(ticker)
+        surface?.player = null
         player?.release()
         player = null
     }

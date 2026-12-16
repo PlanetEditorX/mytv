@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
                     session = session,
                     controller = controller,
                     vodController = vodController,
+                    player = player,
                     bridge = bridge,
                     sourceDescription = sourceRepository.describeSource(),
                     modifier = Modifier.fillMaxSize().background(MyTvColors.background),
