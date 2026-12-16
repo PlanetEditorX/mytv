@@ -60,6 +60,9 @@ EdDSAEngine(MessageDigest.getInstance("SHA-512")).run {
 真机实测（2026-12-15）：tvbox 的 search 118ms、detail 53ms、episodes 39ms、play 38ms（本地 CMS mock）；
 douban recommend 749ms / search 704ms / detail 399ms（真实豆瓣，返回 30 条）。
 
+配置可在电视「设置 → 编辑 TVBox 配置」直接改（带 URL 屏幕键盘，`settings.pluginConfigField/save/clear`），
+也可用 `setPluginConfig`。
+
 2026-12-16 多线路实测：tvbox 0.2.0 `episodes` 返回 2 条线路；`play line=1` 78ms、`line=2` 38ms。
 douban 0.2.0 `/search?q=matrix` 返回 3 条（仅 ASCII 关键词经 AI Bridge 验证；中文经 curl 直连正常）。
 

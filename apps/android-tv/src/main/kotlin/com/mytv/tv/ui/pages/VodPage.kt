@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -38,6 +40,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -50,6 +53,8 @@ import com.mytv.core.plugins.InstalledPlugin
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.ui.uiNode
 import com.mytv.tv.vod.VodController
+import com.mytv.tv.vod.VodHistoryEntry
+import com.mytv.tv.vod.VodHistoryStore
 import com.mytv.tv.vod.VodHit
 import com.mytv.tv.vod.VodItem
 import com.mytv.tv.vod.VodLine
@@ -72,10 +77,12 @@ private const val SECONDS_PER_MINUTE = 60L
 private const val GRID_WEIGHT = 1.4f
 private const val GRID_COLUMNS = 3
 private const val MAX_LINE_SWITCHES = 3
+private const val MAX_SOURCE_SWITCHES = 2
 private const val MAX_PLAYABLE_SOURCES = 8
 private const val HISTORY_PREFS = "mytv_vod_search"
 private const val HISTORY_KEY = "history"
 private const val MAX_HISTORY = 8
+private val HOT_WORDS = listOf("电影", "电视剧", "动漫", "综艺", "高分")
 
 @Composable
 fun VodPage(controller: VodController) {
@@ -93,13 +100,18 @@ fun VodPage(controller: VodController) {
     var status by remember { mutableStateOf("加载中…") }
     var playingEpisode by remember { mutableStateOf(0) }
     var lineSwitchAttempts by remember { mutableStateOf(0) }
+    var sourceSwitchAttempts by remember { mutableStateOf(0) }
     var keyboardVisible by remember { mutableStateOf(false) }
     var searchHits by remember { mutableStateOf<List<VodHit>>(emptyList()) }
     var searchHasMore by remember { mutableStateOf(false) }
     var searchPage by remember { mutableStateOf(1) }
     val appContext = LocalContext.current.applicationContext
+    val searchFocus = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
     val historyPrefs = remember { appContext.getSharedPreferences(HISTORY_PREFS, android.content.Context.MODE_PRIVATE) }
     var history by remember { mutableStateOf(loadHistory(historyPrefs)) }
+    val historyRevision = controller.historyRevision
+    val recent = remember(historyRevision) { VodHistoryStore.recent(appContext) }
 
     val selected = items.firstOrNull { it.key == selectedKey }
     val episodes = lines.firstOrNull { it.index == activeLine }?.episodes ?: emptyList()
@@ -131,6 +143,7 @@ fun VodPage(controller: VodController) {
                 playingEpisode = episode
                 if (resetAttempts) {
                     lineSwitchAttempts = 0
+                    sourceSwitchAttempts = 0
                 }
                 thread(name = "vod-play") {
                     val result = VodSearchService.play(source.pluginId, source.itemId, episode, line)
@@ -155,6 +168,32 @@ fun VodPage(controller: VodController) {
                 }
             }
         }
+
+    val playRecent: (VodHistoryEntry) -> Unit = { entry ->
+        status = "继续播放：${entry.title} 第 ${entry.episode} 集"
+        selectedKey = null
+        activeSource = null
+        lines = emptyList()
+        playUrl = null
+        thread(name = "vod-recent-play") {
+            val result = VodSearchService.play(entry.pluginId, entry.itemId, entry.episode, entry.line)
+            if (result == null) {
+                status = "续播失败：${entry.title}"
+            } else {
+                playUrl = result.url
+                postPlay(
+                    result.url,
+                    entry.title,
+                    "vod:${entry.itemId}:${entry.episode}",
+                    entry.pluginId,
+                    entry.itemId,
+                    result.line,
+                    entry.positionMs,
+                )
+                status = "继续播放：${entry.title} 第 ${entry.episode} 集（${formatMs(entry.positionMs)}）"
+            }
+        }
+    }
 
     val findPlayable: (VodItem) -> Unit = { item ->
         status = "用「${item.title}」查找可播放来源…"
@@ -210,6 +249,7 @@ fun VodPage(controller: VodController) {
         activeLine = 0
         playingEpisode = 0
         lineSwitchAttempts = 0
+        sourceSwitchAttempts = 0
         val primary = item.sources.firstOrNull()
         activeSource = primary
         if (primary == null) {
@@ -289,13 +329,38 @@ fun VodPage(controller: VodController) {
         controller.onNeedSwitchLine = { itemId, episode, positionMs ->
             val item = items.firstOrNull { it.sources.any { source -> source.itemId == itemId } }
             val source = activeSource
-            val next = lines.firstOrNull { it.index == activeLine + 1 }
-            if (item != null && source != null && next != null) {
-                if (lineSwitchAttempts < MAX_LINE_SWITCHES) {
+            if (item != null && source != null) {
+                val next = lines.firstOrNull { it.index == activeLine + 1 }
+                if (next != null && lineSwitchAttempts < MAX_LINE_SWITCHES) {
                     lineSwitchAttempts += 1
                     activeLine = next.index
                     status = "线路异常，切换线路 ${next.index} 并从 ${formatMs(positionMs)} 续播"
                     playEpisode(item, source, episode, next.index, positionMs, false)
+                } else {
+                    val alternative =
+                        item.sources.firstOrNull { candidate ->
+                            candidate.playable &&
+                                (candidate.pluginId != source.pluginId || candidate.itemId != source.itemId)
+                        }
+                    if (alternative != null && sourceSwitchAttempts < MAX_SOURCE_SWITCHES) {
+                        sourceSwitchAttempts += 1
+                        lineSwitchAttempts = 0
+                        activeSource = alternative
+                        lines = emptyList()
+                        activeLine = 0
+                        status = "线路已用尽，切换来源：${alternative.pluginName}（从 ${formatMs(positionMs)} 续播）"
+                        thread(name = "vod-source-switch") {
+                            val result = VodSearchService.episodes(alternative.pluginId, alternative.itemId)
+                            val line = result.lines.firstOrNull()?.index ?: 1
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                lines = result.lines
+                                activeLine = line
+                                playEpisode(item, alternative, episode, line, positionMs, false)
+                            }
+                        }
+                    } else {
+                        status = "线路与备用来源均不可用：${item.title}"
+                    }
                 }
             }
         }
@@ -377,6 +442,34 @@ fun VodPage(controller: VodController) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MyTvColors.onSurfaceMuted,
             )
+        }
+        if (!keyboardVisible && recent.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(MyTvSpacing.xs)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+                ) {
+                    Text(
+                        text = "继续观看",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MyTvColors.primary,
+                    )
+                    PlaybackControl(
+                        id = "vod.recent.clear",
+                        label = "清空",
+                        onSelect = { controller.clearHistory() },
+                    )
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
+                    items(recent.size, key = { "recent.$it" }) { index ->
+                        RecentChip(
+                            index = index,
+                            entry = recent[index],
+                            onSelect = { playRecent(recent[index]) },
+                        )
+                    }
+                }
+            }
         }
         val playback = controller.state
         if (playback.url != null) {
@@ -473,8 +566,17 @@ fun VodPage(controller: VodController) {
                         keyword = keyword,
                         onKeywordChange = { keyword = it },
                         onSearch = runSearch,
+                        focusRequester = searchFocus,
                     )
                     PlaybackControl(id = "vod.search", label = "搜索", onSelect = runSearch)
+                    PlaybackControl(
+                        id = "vod.keyboard.ime",
+                        label = "系统输入法",
+                        onSelect = {
+                            searchFocus.requestFocus()
+                            keyboardController?.show()
+                        },
+                    )
                     if (searchHasMore) {
                         PlaybackControl(id = "vod.more", label = "加载更多", onSelect = loadMore)
                     }
@@ -510,6 +612,27 @@ fun VodPage(controller: VodController) {
                                 },
                             )
                         }
+                    }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.xs)) {
+                    item(key = "hot.label") {
+                        Text(
+                            text = "热词",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MyTvColors.onSurfaceMuted,
+                            modifier = Modifier.padding(end = MyTvSpacing.xs, top = MyTvSpacing.sm),
+                        )
+                    }
+                    items(HOT_WORDS.size, key = { "hot.$it" }) { index ->
+                        val word = HOT_WORDS[index]
+                        HotWordChip(
+                            index = index,
+                            label = word,
+                            onSelect = {
+                                keyword = word
+                                runSearch()
+                            },
+                        )
                     }
                 }
                 LazyVerticalGrid(
@@ -656,6 +779,7 @@ private fun SearchField(
     keyword: String,
     onKeywordChange: (String) -> Unit,
     onSearch: () -> Unit,
+    focusRequester: FocusRequester,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(MyTvRadius.sm)
@@ -663,6 +787,7 @@ private fun SearchField(
         Modifier
             .width(SEARCH_WIDTH_DP)
             .height(SEARCH_HEIGHT_DP)
+            .focusRequester(focusRequester)
             .clip(shape)
             .background(MyTvColors.surface)
             .border(if (focused) MyTvFocus.ringWidth else SEARCH_BORDER, MyTvColors.surfaceElevated, shape)
@@ -1046,7 +1171,7 @@ private fun metaLine(item: VodItem): String {
     return parts.joinToString(" · ")
 }
 
-private fun formatMs(ms: Long): String {
+internal fun formatMs(ms: Long): String {
     if (ms <= 0) {
         return "--:--"
     }
@@ -1074,37 +1199,6 @@ private fun saveHistory(
     history: List<String>,
 ) {
     prefs.edit().putString(HISTORY_KEY, history.joinToString("\n")).apply()
-}
-
-@Composable
-private fun HistoryChip(
-    index: Int,
-    label: String,
-    onSelect: () -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(MyTvRadius.sm)
-    val modifier =
-        Modifier
-            .clip(shape)
-            .background(MyTvColors.surface)
-            .then(
-                if (focused) {
-                    Modifier.border(MyTvFocus.ringWidth, MyTvColors.focusRing, shape)
-                } else {
-                    Modifier
-                },
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onSelect)
-            .padding(horizontal = MyTvSpacing.md, vertical = MyTvSpacing.xs)
-            .uiNode(id = "vod.history.$index", role = "BUTTON", text = { label }, focused = focused)
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall,
-        color = MyTvColors.onSurface,
-        modifier = modifier,
-    )
 }
 
 private val SEARCH_WIDTH_DP = 360.dp

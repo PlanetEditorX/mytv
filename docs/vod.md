@@ -23,7 +23,10 @@
 | `vod.search` | 执行搜索 |
 | `vod.more` | 搜索结果加载下一页 |
 | `vod.history.<n>` / `vod.history.clear` | 搜索历史 / 清空 |
+| `vod.hot.<n>` | 中文热词（电影/电视剧/动漫/综艺/高分） |
+| `vod.recent.<n>` | 继续观看（标题/集/进度/线路） |
 | `vod.keyboard.toggle` / `vod.key.<字符>` | 遥控器屏幕键盘 |
+| `vod.keyboard.ime` | 调起系统输入法（中文） |
 | `vod.status` | 页面状态（搜索/换源提示） |
 | `vod.progress` | 可聚焦进度条（左右键 ±30s） |
 | `vod.ctl.back/forward/pause/retry/nextLine` | 播放控制 |
@@ -36,7 +39,9 @@
 - 搜索历史：最近 8 条持久化在 `mytv_vod_search`，可一键复用/清空。
 - 分页：插件返回 `hasMore` 时显示「加载更多」，累计命中后重新聚合去重。
 - 来源匹配评分：标题精确 100 / 包含 60 / 同年 +30 / 可播放 +5；豆瓣→TVBox 候选与 TVBox→豆瓣元数据都按分数取最优。
-- 遥控器输入：`屏幕键盘` 按钮打开 40 个按键（A-Z/0-9/空格/退格/搜索/关闭），方向键选择、OK 输入；外接键盘/系统 IME 仍可用。
+- 遥控器输入：`屏幕键盘` 按钮打开 40 个按键（A-Z/0-9/空格/退格/搜索/关闭），方向键选择、OK 输入；`系统输入法` 可调起 IME 输入中文；另有热词 `电影/电视剧/动漫/综艺/高分` 一键搜索。
+- 继续观看：`mytv_vod_history` 保存最近 20 条（插件+条目去重），播放中每 5s 节流写、起播/停止/退出强制写；点击 `vod.recent.<n>` 用原插件/线路续播。
+- 跨来源兜底：线路全部失败时尝试同片其它可播放来源（不同插件/条目），换源后重新拉剧集再切线路；来源切换最多 2 次，线路切换最多 3 次。
 - TVBox 配置地址通过 `setPluginConfig` 持久化，搜索/推荐/选集/播放自动注入 `config`。
 - 豆瓣条目（`movie:xxx` / `tv:xxx`）选中后，自动用标题去可播放插件（`play` capability）找候选，来源 chips 可切换。
 - TVBox 条目选中后，反向用豆瓣 `search` + `detail` 补简介/评分。
@@ -84,10 +89,15 @@
 | 搜索历史 | 搜索 MATRIX 后重启 App，`vod.history.0=MATRIX` 仍在，点击可复搜 |
 | 分页 | `vodSearch page=1` 965ms/4 条/hasMore=true；page=2 476ms/hasMore=false；UI「加载更多」后按钮消失 |
 | 匹配评分 | 纯 TVBox「黑客帝国」→ 豆瓣评分 9.1；纯豆瓣条目 → TVBox 线路A/B |
+| 继续观看 | 播放后 prefs 记录 `黑客帝国 / 第1集 / line=2 / position=230088`；UI `vod.recent.0` 点击从 0:48 续播 |
+| 跨来源兜底 | 坏源（单线路 404）→ `线路已用尽，切换来源：TVBox 内容源` → 自动切到线路B 播放 |
+| 中文搜索 | 热词「电影」→ `搜索「电影」：2 部（3 条来源）` |
+| 设置页配置 | `settings.pluginConfigField` 显示当前 URL；URL 屏幕键盘输入并保存，`configured=true` |
 
 ## 已知限制
 
 - `adb shell input text` 无法注入 Compose BasicTextField；遥控器走屏幕键盘已验证（AI 可 `tap` 任意语义节点）。
+- 屏幕键盘只有 ASCII；中文走「系统输入法」或热词。未内置拼音/中文输入法（TV 固件是否带 IME 取决于设备）。
 - 默认推荐只取一个插件（优先 demodb→tvbox→首个可播放插件），跨插件聚合出现在搜索与来源切换。
 
 ## 待办

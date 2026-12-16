@@ -35,13 +35,19 @@ class VodController(
     context: Context,
     private val player: ExoLivePlayer,
 ) {
-    private val prefs = context.applicationContext.getSharedPreferences("mytv_vod", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("mytv_vod", Context.MODE_PRIVATE)
     private var resumeKey: String? = null
     private val stallDetector = VodStallDetector()
     private var reloadAttempts = 0
     private var lastReloadAtMs = 0L
     private var switchRequested = false
     private var errorSinceMs = 0L
+    private var lastHistoryAtMs = 0L
+
+    /** 历史写入计数，供 Compose 刷新「继续观看」。 */
+    var historyRevision: Int by mutableStateOf(0)
+        private set
 
     var state: VodPlaybackState by mutableStateOf(VodPlaybackState())
         private set
@@ -77,6 +83,8 @@ class VodController(
                 line = meta.line,
             )
         stallDetector.reset(System.currentTimeMillis())
+        lastHistoryAtMs = 0L
+        recordHistory(force = true)
         player.play(url)
         if (saved > 0) {
             player.seekTo(saved)
@@ -84,6 +92,12 @@ class VodController(
     }
 
     fun isActive(): Boolean = state.url != null
+
+    /** 清空「继续观看」。 */
+    fun clearHistory() {
+        VodHistoryStore.clear(appContext)
+        historyRevision += 1
+    }
 
     /** 播放失败后按当前进度重试。 */
     fun retry() {
@@ -115,6 +129,7 @@ class VodController(
                 error = facts.lastError,
             )
         persistProgress()
+        recordHistory(force = false)
         detectEnded(facts)
         recoverIfStalled(facts)
         recoverIfErrored(facts)
@@ -214,12 +229,14 @@ class VodController(
     /** 离开影视页/切到直播时调用。 */
     fun stop() {
         persistProgress()
+        recordHistory(force = true)
         player.stop()
         state = state.copy(playing = false)
     }
 
     fun release() {
         persistProgress()
+        recordHistory(force = true)
         resumeKey = null
     }
 
@@ -230,6 +247,35 @@ class VodController(
         prefs.edit().putLong(key, if (finished) 0L else position).apply()
     }
 
+    /** 「继续观看」：播放中每 5s 节流写一次，起播/停止/释放时强制写。 */
+    private fun recordHistory(force: Boolean) {
+        val pluginId = state.pluginId ?: return
+        val itemId = state.itemId ?: return
+        val key = resumeKey ?: return
+        val parsed = parseKey(key) ?: return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastHistoryAtMs < HISTORY_INTERVAL_MS) {
+            return
+        }
+        lastHistoryAtMs = now
+        val position = if (state.positionMs > 0) state.positionMs else state.resumeFromMs
+        val finished = state.durationMs > 0 && position >= state.durationMs - FINISH_MARGIN_MS
+        VodHistoryStore.record(
+            appContext,
+            VodHistoryEntry(
+                pluginId = pluginId,
+                itemId = itemId,
+                title = state.title ?: itemId,
+                episode = parsed.second,
+                line = state.line.coerceAtLeast(1),
+                positionMs = if (finished) 0L else position,
+                durationMs = state.durationMs,
+                updatedAtMs = now,
+            ),
+        )
+        historyRevision += 1
+    }
+
     companion object {
         private const val FINISH_MARGIN_MS = 5_000L
         private const val END_MARGIN_MS = 800L
@@ -237,5 +283,6 @@ class VodController(
         private const val ERROR_SWITCH_MS = 2_500L
         private const val RELOAD_COOLDOWN_MS = 30_000L
         private const val MAX_RELOAD_ATTEMPTS = 3
+        private const val HISTORY_INTERVAL_MS = 5_000L
     }
 }

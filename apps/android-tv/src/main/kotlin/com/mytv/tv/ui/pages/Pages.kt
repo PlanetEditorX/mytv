@@ -4,15 +4,23 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,7 +33,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.mytv.core.plugins.InstalledPlugin
@@ -269,8 +280,12 @@ fun SettingsPage(
             .semantics { contentDescription = "page.settings" }
             .uiNode(id = "page.settings", role = "PAGE", text = { "设置" }, focusable = false)
 
+    var configText by remember { mutableStateOf(PluginHost.pluginConfig(TVBOX_ID) ?: "") }
+    var showUrlKeyboard by remember { mutableStateOf(false) }
+    var configStatus by remember { mutableStateOf("") }
+
     Column(
-        modifier = rootModifier,
+        modifier = rootModifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(MyTvSpacing.md),
     ) {
         Text(
@@ -358,6 +373,99 @@ fun SettingsPage(
             color = MyTvColors.onSurfaceMuted,
         )
         Text(
+            text = "编辑 TVBox 配置",
+            style = MaterialTheme.typography.titleMedium,
+            color = MyTvColors.onSurface,
+            modifier = Modifier.padding(top = MyTvSpacing.md),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+        ) {
+            val shape = RoundedCornerShape(MyTvRadius.sm)
+            BasicTextField(
+                value = configText,
+                onValueChange = { configText = it },
+                modifier =
+                    Modifier
+                        .width(CONFIG_FIELD_WIDTH_DP)
+                        .height(CONFIG_FIELD_HEIGHT_DP)
+                        .clip(shape)
+                        .background(MyTvColors.surface)
+                        .padding(horizontal = MyTvSpacing.md)
+                        .uiNode(
+                            id = "settings.pluginConfigField",
+                            role = "TEXT_FIELD",
+                            text = { configText },
+                            focusable = true,
+                        ),
+                singleLine = true,
+                textStyle = TextStyle(color = MyTvColors.onSurface, fontSize = CONFIG_FONT_SIZE),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { showUrlKeyboard = false }),
+                decorationBox = { innerTextField ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (configText.isEmpty()) {
+                            Text(
+                                text = "http://…/config.json",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MyTvColors.onSurfaceMuted,
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
+            )
+            PluginChip(
+                label = if (showUrlKeyboard) "收起键盘" else "屏幕键盘",
+                nodeId = "settings.config.keyboard",
+                onClick = { showUrlKeyboard = !showUrlKeyboard },
+            )
+            PluginChip(
+                label = "保存",
+                nodeId = "settings.config.save",
+                onClick = {
+                    PluginHost.setPluginConfig(TVBOX_ID, configText)
+                    configStatus = if (configText.isBlank()) "已清空配置" else "已保存配置"
+                },
+            )
+            PluginChip(
+                label = "清空",
+                nodeId = "settings.config.clear",
+                onClick = {
+                    configText = ""
+                    PluginHost.setPluginConfig(TVBOX_ID, null)
+                    configStatus = "已清空配置"
+                },
+            )
+        }
+        if (configStatus.isNotEmpty()) {
+            Text(
+                text = configStatus,
+                style = MaterialTheme.typography.labelSmall,
+                color = MyTvColors.success,
+                modifier =
+                    Modifier.uiNode(
+                        id = "settings.config.status",
+                        role = "TEXT",
+                        text = { configStatus },
+                        focusable = false,
+                    ),
+            )
+        }
+        if (showUrlKeyboard) {
+            UrlKeyboard(
+                onAppend = { configText += it },
+                onBackspace = { configText = configText.dropLast(1) },
+                onSave = {
+                    PluginHost.setPluginConfig(TVBOX_ID, configText)
+                    configStatus = "已保存配置"
+                    showUrlKeyboard = false
+                },
+                onClose = { showUrlKeyboard = false },
+            )
+        }
+        Text(
             text = if (bridge.isPaired()) "配对状态：已配对" else "配对码：${bridge.pairCode}",
             style = MaterialTheme.typography.bodyMedium,
             color = if (bridge.isPaired()) MyTvColors.success else MyTvColors.warning,
@@ -376,3 +484,55 @@ fun SettingsPage(
         )
     }
 }
+
+@Composable
+private fun UrlKeyboard(
+    onAppend: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onSave: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Column(
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(MyTvRadius.md))
+                .background(MyTvColors.surface)
+                .padding(MyTvSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(MyTvSpacing.xs),
+    ) {
+        Text(
+            text = "URL 键盘：方向键选择，OK 输入",
+            style = MaterialTheme.typography.labelSmall,
+            color = MyTvColors.onSurfaceMuted,
+        )
+        URL_KEY_ROWS.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.xs)) {
+                row.forEach { char ->
+                    PluginChip(
+                        label = char.toString(),
+                        nodeId = "settings.config.key.$char",
+                        onClick = { onAppend(char.toString()) },
+                    )
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.xs)) {
+            PluginChip(label = "退格", nodeId = "settings.config.backspace", onClick = onBackspace)
+            PluginChip(label = "保存", nodeId = "settings.config.keysave", onClick = onSave)
+            PluginChip(label = "关闭", nodeId = "settings.config.close", onClick = onClose)
+        }
+    }
+}
+
+private const val TVBOX_ID = "com.mytv.tvbox"
+private val CONFIG_FIELD_WIDTH_DP = 720.dp
+private val CONFIG_FIELD_HEIGHT_DP = 48.dp
+private val CONFIG_FONT_SIZE = 14.sp
+private val URL_KEY_ROWS =
+    listOf(
+        "abcdefghij",
+        "klmnopqrst",
+        "uvwxyz0123",
+        "456789:/.-",
+        "_?=&%#@[]",
+    )

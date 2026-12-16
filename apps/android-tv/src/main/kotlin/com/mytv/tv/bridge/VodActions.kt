@@ -1,5 +1,6 @@
 ﻿package com.mytv.tv.bridge
 
+import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.ui.UiRegistry
 import com.mytv.tv.vod.VodController
 import com.mytv.tv.vod.VodPlayMeta
@@ -30,9 +31,11 @@ class VodActions(
                 return actionError(startedAt, "E_PLUGIN_FAILED", "plugin returned no url")
             }
             onMain {
+                val plugin = PluginHost.list().firstOrNull { it.id == pluginId }
+                val title = plugin?.let { VodSearchService.detail(it, itemId)?.title } ?: itemId
                 vodController.play(
                     play.url,
-                    itemId,
+                    title,
                     "vod:$itemId:$episode",
                     VodPlayMeta(pluginId, itemId, play.line),
                 )
