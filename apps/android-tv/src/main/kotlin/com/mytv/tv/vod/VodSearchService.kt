@@ -57,6 +57,11 @@ data class VodPlayResult(
     val line: Int,
 )
 
+data class VodSearchResult(
+    val hits: List<VodHit>,
+    val hasMore: Boolean,
+)
+
 /**
  * 跨插件搜索/推荐聚合：并发调用所有已启用内容插件，统一解析成 VodHit。
  * 供影视页与 AI Bridge 共用；所有调用都是阻塞的，必须放在后台线程。
@@ -65,6 +70,10 @@ object VodSearchService {
     private val json = Json { ignoreUnknownKeys = true }
     private const val MAX_PARALLEL = 4
     private const val CALL_TIMEOUT_SEC = 8L
+    private const val SCORE_EXACT = 100
+    private const val SCORE_CONTAINS = 60
+    private const val SCORE_YEAR = 30
+    private const val SCORE_PLAYABLE = 5
 
     fun contentPlugins(): List<InstalledPlugin> =
         PluginHost.list().filter { plugin ->
@@ -74,38 +83,46 @@ object VodSearchService {
     fun playablePlugins(): List<InstalledPlugin> =
         PluginHost.list().filter { plugin -> plugin.enabled && PluginHost.supports(plugin.id, "play") }
 
-    fun searchAll(keyword: String): List<VodHit> {
+    fun searchAll(
+        keyword: String,
+        page: Int = 1,
+    ): VodSearchResult {
         val trimmed = keyword.trim()
         if (trimmed.isEmpty()) {
-            return emptyList()
+            return VodSearchResult(emptyList(), false)
         }
-        return parallel(contentPlugins()) { plugin -> searchPlugin(plugin, trimmed) }.flatten()
+        val results = parallel(contentPlugins()) { plugin -> searchPlugin(plugin, trimmed, page) }
+        return combine(results)
     }
 
-    fun searchPlayable(keyword: String): List<VodHit> {
+    fun searchPlayable(
+        keyword: String,
+        page: Int = 1,
+    ): VodSearchResult {
         val trimmed = keyword.trim()
         if (trimmed.isEmpty()) {
-            return emptyList()
+            return VodSearchResult(emptyList(), false)
         }
-        return parallel(playablePlugins()) { plugin -> searchPlugin(plugin, trimmed) }.flatten()
+        val results = parallel(playablePlugins()) { plugin -> searchPlugin(plugin, trimmed, page) }
+        return combine(results)
     }
 
     fun searchPlugin(
         plugin: InstalledPlugin,
         keyword: String,
-    ): List<VodHit> {
+        page: Int = 1,
+    ): VodSearchResult {
         if (!PluginHost.supports(plugin.id, "search")) {
-            return emptyList()
+            return VodSearchResult(emptyList(), false)
         }
+        val args = """{"keyword":${JsonPrimitive(keyword)},"page":$page}"""
         val raw =
             runCatching {
-                PluginHost.runPlugin(
-                    plugin.id,
-                    "search",
-                    withConfig(plugin.id, """{"keyword":${JsonPrimitive(keyword)},"page":1}"""),
-                )
-            }.getOrNull() ?: return emptyList()
-        return parseHits(raw, plugin)
+                PluginHost.runPlugin(plugin.id, "search", withConfig(plugin.id, args))
+            }.getOrNull() ?: return VodSearchResult(emptyList(), false)
+        val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        val hasMore = obj?.get("hasMore")?.jsonPrimitive?.contentOrNull?.toBoolean() ?: false
+        return VodSearchResult(parseHits(raw, plugin), hasMore)
     }
 
     fun recommend(plugin: InstalledPlugin): List<VodHit> {
@@ -119,6 +136,12 @@ object VodSearchService {
             }.getOrNull() ?: return emptyList()
         return parseHits(raw, plugin)
     }
+
+    private fun combine(results: List<VodSearchResult>): VodSearchResult =
+        VodSearchResult(
+            hits = results.flatMap { it.hits },
+            hasMore = results.any { it.hasMore },
+        )
 
     /** 单条详情（目前用于 TVBox 条目补豆瓣简介/评分）。 */
     fun detail(
@@ -261,6 +284,44 @@ object VodSearchService {
         }
     }
 
+    /** 标题/年份匹配评分：精确 > 包含 > 同年前缀，0 表示不匹配。 */
+    fun matchScore(
+        expectedTitle: String,
+        expectedYear: Int?,
+        hit: VodHit,
+    ): Int {
+        val a = normalizeTitle(expectedTitle)
+        val b = normalizeTitle(hit.title)
+        if (a.isEmpty() || b.isEmpty()) {
+            return 0
+        }
+        val base =
+            when {
+                a == b -> SCORE_EXACT
+                a.contains(b) || b.contains(a) -> SCORE_CONTAINS
+                else -> 0
+            }
+        if (base == 0) {
+            return 0
+        }
+        val yearBonus = if (expectedYear != null && hit.year == expectedYear) SCORE_YEAR else 0
+        val playableBonus = if (hit.playable) SCORE_PLAYABLE else 0
+        return base + yearBonus + playableBonus
+    }
+
+    fun rankMatches(
+        expectedTitle: String,
+        expectedYear: Int?,
+        hits: List<VodHit>,
+    ): List<VodHit> =
+        hits
+            .map { hit -> hit to matchScore(expectedTitle, expectedYear, hit) }
+            .filter { (_, score) -> score > 0 }
+            .sortedByDescending { (_, score) -> score }
+            .map { (hit, _) -> hit }
+
+    private fun normalizeTitle(raw: String): String = raw.trim().lowercase().replace(WHITESPACE, "")
+
     private fun mergeKey(
         title: String,
         year: Int?,
@@ -294,18 +355,18 @@ object VodSearchService {
         }
     }
 
-    private fun <T> parallel(
+    private fun parallel(
         plugins: List<InstalledPlugin>,
-        block: (InstalledPlugin) -> List<T>,
-    ): List<List<T>> {
+        block: (InstalledPlugin) -> VodSearchResult,
+    ): List<VodSearchResult> {
         if (plugins.isEmpty()) {
             return emptyList()
         }
         val pool = Executors.newFixedThreadPool(minOf(plugins.size, MAX_PARALLEL))
         return try {
-            val futures = plugins.map { plugin -> pool.submit<List<T>> { block(plugin) } }
-            futures.map { future ->
-                runCatching { future.get(CALL_TIMEOUT_SEC, TimeUnit.SECONDS) }.getOrDefault(emptyList())
+            val futures = plugins.map { plugin -> pool.submit<VodSearchResult> { block(plugin) } }
+            futures.mapNotNull { future ->
+                runCatching { future.get(CALL_TIMEOUT_SEC, TimeUnit.SECONDS) }.getOrNull()
             }
         } finally {
             pool.shutdownNow()

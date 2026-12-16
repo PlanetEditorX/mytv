@@ -21,6 +21,8 @@
 | `vod.episode.<n>` | 选集按钮 |
 | `vod.searchField` | 跨插件搜索输入框 |
 | `vod.search` | 执行搜索 |
+| `vod.more` | 搜索结果加载下一页 |
+| `vod.history.<n>` / `vod.history.clear` | 搜索历史 / 清空 |
 | `vod.keyboard.toggle` / `vod.key.<字符>` | 遥控器屏幕键盘 |
 | `vod.status` | 页面状态（搜索/换源提示） |
 | `vod.progress` | 可聚焦进度条（左右键 ±30s） |
@@ -31,6 +33,9 @@
 ## 搜索与多插件聚合
 
 - 顶部输入框 + 搜索按钮：向**所有已启用内容插件**并发 `search`，结果按「标题 + 年份」去重，卡片标注来源插件。
+- 搜索历史：最近 8 条持久化在 `mytv_vod_search`，可一键复用/清空。
+- 分页：插件返回 `hasMore` 时显示「加载更多」，累计命中后重新聚合去重。
+- 来源匹配评分：标题精确 100 / 包含 60 / 同年 +30 / 可播放 +5；豆瓣→TVBox 候选与 TVBox→豆瓣元数据都按分数取最优。
 - 遥控器输入：`屏幕键盘` 按钮打开 40 个按键（A-Z/0-9/空格/退格/搜索/关闭），方向键选择、OK 输入；外接键盘/系统 IME 仍可用。
 - TVBox 配置地址通过 `setPluginConfig` 持久化，搜索/推荐/选集/播放自动注入 `config`。
 - 豆瓣条目（`movie:xxx` / `tv:xxx`）选中后，自动用标题去可播放插件（`play` capability）找候选，来源 chips 可切换。
@@ -76,6 +81,9 @@
 | 豆瓣→可播放 | 搜索结果选「黑客帝国」→ 自动补 TVBox 来源 + 线路A/B + 选集 |
 | TVBox→豆瓣元数据 | 选 TVBox「MATRIX」→ `vod.meta=2026 年 · 评分 9.1 · 来源 TVBox 内容源` |
 | 进度条 | 聚焦 `vod.progress` 按右 → position 58.8s → 89.4s（+30s） |
+| 搜索历史 | 搜索 MATRIX 后重启 App，`vod.history.0=MATRIX` 仍在，点击可复搜 |
+| 分页 | `vodSearch page=1` 965ms/4 条/hasMore=true；page=2 476ms/hasMore=false；UI「加载更多」后按钮消失 |
+| 匹配评分 | 纯 TVBox「黑客帝国」→ 豆瓣评分 9.1；纯豆瓣条目 → TVBox 线路A/B |
 
 ## 已知限制
 

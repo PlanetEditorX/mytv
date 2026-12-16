@@ -56,8 +56,9 @@ class VodActions(
             return actionError(startedAt, "E_BAD_REQUEST", "missing args.keyword")
         }
         return try {
-            val hits = VodSearchService.searchAll(keyword)
-            val items = VodSearchService.merge(hits)
+            val page = args.arg("page")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+            val result = VodSearchService.searchAll(keyword, page)
+            val items = VodSearchService.merge(result.hits)
             val took = System.currentTimeMillis() - startedAt
             val payload =
                 items.joinToString(prefix = "[", postfix = "]", separator = ",") { item ->
@@ -71,8 +72,9 @@ class VodActions(
                     """{"title":${BridgeJson.str(item.title)},"year":${item.year ?: 0}"""
                         .plus(",\"rating\":${item.rating ?: 0},\"sources\":$sources}")
                 }
+            val hasMore = BridgeJson.bool(result.hasMore)
             BridgeResponse.json(
-                """{"ok":true,"tookMs":$took,"hits":${hits.size},"items":$payload}""",
+                """{"ok":true,"tookMs":$took,"hits":${result.hits.size},"hasMore":$hasMore,"items":$payload}""",
             )
         } catch (error: Exception) {
             actionError(startedAt, "E_PLUGIN_FAILED", error.message ?: "search failed")

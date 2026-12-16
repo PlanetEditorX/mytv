@@ -256,6 +256,7 @@ export async function recommend(ctx, args) {
     });
     const responses = await ctx.http.getAll(urls);
     const items = [];
+    let hasMore = false;
     for (let i = 0; i < responses.length; i += 1) {
         const res = responses[i];
         if (!res || res.status !== 200) {
@@ -265,6 +266,10 @@ export async function recommend(ctx, args) {
         if (!data || !Array.isArray(data.list)) {
             continue;
         }
+        const pageCount = Number(data.pagecount || 0);
+        if (pageCount > 0 ? pg < pageCount : data.list.length >= PAGE_SIZE) {
+            hasMore = true;
+        }
         for (let j = 0; j < data.list.length; j += 1) {
             const item = toItem(sites[i], data.list[j]);
             if (item) {
@@ -273,7 +278,7 @@ export async function recommend(ctx, args) {
         }
     }
     ctx.log.info("recommend type=" + type + " page=" + pg + " items=" + items.length);
-    return { items: items.slice(0, PAGE_SIZE), hasMore: items.length >= PAGE_SIZE };
+    return { items: items.slice(0, PAGE_SIZE), hasMore: hasMore };
 }
 
 export async function search(ctx, args) {
@@ -297,6 +302,7 @@ export async function search(ctx, args) {
     });
     const responses = await ctx.http.getAll(urls);
     const items = [];
+    let hasMore = false;
     for (let i = 0; i < responses.length; i += 1) {
         const res = responses[i];
         if (!res || res.status !== 200) {
@@ -306,6 +312,10 @@ export async function search(ctx, args) {
         if (!data || !Array.isArray(data.list)) {
             continue;
         }
+        const pageCount = Number(data.pagecount || 0);
+        if (pageCount > 0 ? pg < pageCount : data.list.length >= PAGE_SIZE) {
+            hasMore = true;
+        }
         for (let j = 0; j < data.list.length; j += 1) {
             const item = toItem(sites[i], data.list[j]);
             if (item) {
@@ -314,7 +324,7 @@ export async function search(ctx, args) {
         }
     }
     ctx.log.info("search keyword=" + keyword + " sites=" + sites.length + " items=" + items.length);
-    return { items: items, hasMore: items.length >= PAGE_SIZE };
+    return { items: items, hasMore: hasMore };
 }
 
 export async function detail(ctx, { id }) {

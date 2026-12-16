@@ -53,7 +53,7 @@ EdDSAEngine(MessageDigest.getInstance("SHA-512")).run {
 
 | 目录 | 说明 |
 |---|---|
-| `plugins/tvbox` | 展开 TVBox 配置（单仓/多仓 ≤3 层，跳过 spider/clan://），聚合 CMS 站点的推荐/搜索/详情/选集/播放。配置地址用 `setPluginConfig` 持久化（无需改源码）；0.2.0 起 `episodes.lines` 返回全部 `vod_play_from` 分组，`play` 支持 `line` |
+| `plugins/tvbox` | 展开 TVBox 配置（单仓/多仓 ≤3 层，跳过 spider/clan://），聚合 CMS 站点的推荐/搜索/详情/选集/播放。配置地址用 `setPluginConfig` 持久化（无需改源码）；0.2.0 起 `episodes.lines` 返回全部 `vod_play_from` 分组，`play` 支持 `line`；0.2.1 起按 CMS `pagecount` 返回 `hasMore` |
 | `plugins/douban` | 豆瓣移动端推荐/搜索/详情（`m.douban.com/rexxar/api/v2`）；仅元数据，不提供播放。0.2.0 起搜索走 `/search` 的 `subjects.items`（返回剧/影混合），旧 `/search/movie` 作为兜底 |
 | `plugins/demo-catalog` / `sample-content` / `netcheck` | 联调样例与网络探测 |
 

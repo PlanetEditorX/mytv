@@ -37,6 +37,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -49,6 +50,7 @@ import com.mytv.core.plugins.InstalledPlugin
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.ui.uiNode
 import com.mytv.tv.vod.VodController
+import com.mytv.tv.vod.VodHit
 import com.mytv.tv.vod.VodItem
 import com.mytv.tv.vod.VodLine
 import com.mytv.tv.vod.VodPlayMeta
@@ -71,6 +73,9 @@ private const val GRID_WEIGHT = 1.4f
 private const val GRID_COLUMNS = 3
 private const val MAX_LINE_SWITCHES = 3
 private const val MAX_PLAYABLE_SOURCES = 8
+private const val HISTORY_PREFS = "mytv_vod_search"
+private const val HISTORY_KEY = "history"
+private const val MAX_HISTORY = 8
 
 @Composable
 fun VodPage(controller: VodController) {
@@ -89,6 +94,12 @@ fun VodPage(controller: VodController) {
     var playingEpisode by remember { mutableStateOf(0) }
     var lineSwitchAttempts by remember { mutableStateOf(0) }
     var keyboardVisible by remember { mutableStateOf(false) }
+    var searchHits by remember { mutableStateOf<List<VodHit>>(emptyList()) }
+    var searchHasMore by remember { mutableStateOf(false) }
+    var searchPage by remember { mutableStateOf(1) }
+    val appContext = LocalContext.current.applicationContext
+    val historyPrefs = remember { appContext.getSharedPreferences(HISTORY_PREFS, android.content.Context.MODE_PRIVATE) }
+    var history by remember { mutableStateOf(loadHistory(historyPrefs)) }
 
     val selected = items.firstOrNull { it.key == selectedKey }
     val episodes = lines.firstOrNull { it.index == activeLine }?.episodes ?: emptyList()
@@ -148,10 +159,10 @@ fun VodPage(controller: VodController) {
     val findPlayable: (VodItem) -> Unit = { item ->
         status = "用「${item.title}」查找可播放来源…"
         thread(name = "vod-find-playable") {
+            val found = VodSearchService.searchPlayable(item.title).hits
             val hits =
                 VodSearchService
-                    .searchPlayable(item.title)
-                    .filter { titleMatches(item.title, it.title) }
+                    .rankMatches(item.title, item.year, found)
                     .take(MAX_PLAYABLE_SOURCES)
             val extra =
                 hits.map { VodSource(it.pluginId, it.pluginName, it.itemId, it.playable) }
@@ -176,7 +187,8 @@ fun VodPage(controller: VodController) {
         val douban = enabledPlugins.firstOrNull { it.id.contains("douban") }
         if (douban != null && (item.summary == null || item.rating == null)) {
             thread(name = "vod-douban-meta") {
-                val hit = VodSearchService.searchPlugin(douban, item.title).firstOrNull()
+                val hits = VodSearchService.searchPlugin(douban, item.title).hits
+                val hit = VodSearchService.rankMatches(item.title, item.year, hits).firstOrNull()
                 if (hit != null) {
                     val detail = VodSearchService.detail(douban, hit.itemId) ?: hit
                     val updated =
@@ -210,6 +222,11 @@ fun VodPage(controller: VodController) {
         }
     }
 
+    val recordHistory: (String) -> Unit = { query ->
+        history = (listOf(query) + history.filter { it != query }).take(MAX_HISTORY)
+        saveHistory(historyPrefs, history)
+    }
+
     val runSearch: () -> Unit = {
         val query = keyword.trim()
         if (query.isNotEmpty()) {
@@ -218,10 +235,32 @@ fun VodPage(controller: VodController) {
             activeSource = null
             lines = emptyList()
             playUrl = null
+            searchPage = 1
+            searchHasMore = false
+            searchHits = emptyList()
             thread(name = "vod-search") {
-                val hits = VodSearchService.searchAll(query)
-                items = VodSearchService.merge(hits)
-                status = "搜索「$query」：${items.size} 部（${hits.size} 条来源）"
+                val result = VodSearchService.searchAll(query, 1)
+                searchHits = result.hits
+                searchHasMore = result.hasMore
+                items = VodSearchService.merge(result.hits)
+                recordHistory(query)
+                status = "搜索「$query」：${items.size} 部（${result.hits.size} 条来源）"
+            }
+        }
+    }
+
+    val loadMore: () -> Unit = {
+        val query = keyword.trim()
+        if (query.isNotEmpty() && searchHasMore) {
+            val next = searchPage + 1
+            status = "加载第 $next 页…"
+            thread(name = "vod-search-more") {
+                val result = VodSearchService.searchAll(query, next)
+                searchHits = searchHits + result.hits
+                searchPage = next
+                searchHasMore = result.hasMore
+                items = VodSearchService.merge(searchHits)
+                status = "搜索「$query」：${items.size} 部（已加载第 $next 页）"
             }
         }
     }
@@ -276,6 +315,9 @@ fun VodPage(controller: VodController) {
         thread(name = "vod-recommend") {
             val hits = VodSearchService.recommend(plugin)
             items = VodSearchService.merge(hits)
+            searchHits = emptyList()
+            searchHasMore = false
+            searchPage = 1
             status = if (items.isEmpty()) "没有内容" else "共 ${items.size} 部"
         }
     }
@@ -433,6 +475,42 @@ fun VodPage(controller: VodController) {
                         onSearch = runSearch,
                     )
                     PlaybackControl(id = "vod.search", label = "搜索", onSelect = runSearch)
+                    if (searchHasMore) {
+                        PlaybackControl(id = "vod.more", label = "加载更多", onSelect = loadMore)
+                    }
+                }
+                if (history.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.xs)) {
+                        item(key = "history.label") {
+                            Text(
+                                text = "历史",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MyTvColors.onSurfaceMuted,
+                                modifier = Modifier.padding(end = MyTvSpacing.xs, top = MyTvSpacing.sm),
+                            )
+                        }
+                        items(history.size, key = { "history.$it" }) { index ->
+                            val query = history[index]
+                            HistoryChip(
+                                index = index,
+                                label = query,
+                                onSelect = {
+                                    keyword = query
+                                    runSearch()
+                                },
+                            )
+                        }
+                        item(key = "history.clear") {
+                            PlaybackControl(
+                                id = "vod.history.clear",
+                                label = "清空",
+                                onSelect = {
+                                    history = emptyList()
+                                    saveHistory(historyPrefs, history)
+                                },
+                            )
+                        }
+                    }
                 }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(GRID_COLUMNS),
@@ -983,19 +1061,51 @@ private fun pickDefaultPlugin(plugins: List<InstalledPlugin>): InstalledPlugin? 
         ?: plugins.firstOrNull { it.id.contains("tvbox") }
         ?: plugins.firstOrNull()
 
-private fun titleMatches(
-    expected: String,
-    actual: String,
-): Boolean {
-    val a = normalizeTitle(expected)
-    val b = normalizeTitle(actual)
-    if (a.isEmpty() || b.isEmpty()) {
-        return false
-    }
-    return a == b || a.contains(b) || b.contains(a)
+private fun loadHistory(prefs: android.content.SharedPreferences): List<String> =
+    prefs
+        .getString(HISTORY_KEY, "")
+        ?.split("\n")
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        .orEmpty()
+
+private fun saveHistory(
+    prefs: android.content.SharedPreferences,
+    history: List<String>,
+) {
+    prefs.edit().putString(HISTORY_KEY, history.joinToString("\n")).apply()
 }
 
-private fun normalizeTitle(raw: String): String = raw.trim().lowercase().replace(Regex("\\s+"), "")
+@Composable
+private fun HistoryChip(
+    index: Int,
+    label: String,
+    onSelect: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(MyTvRadius.sm)
+    val modifier =
+        Modifier
+            .clip(shape)
+            .background(MyTvColors.surface)
+            .then(
+                if (focused) {
+                    Modifier.border(MyTvFocus.ringWidth, MyTvColors.focusRing, shape)
+                } else {
+                    Modifier
+                },
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onSelect)
+            .padding(horizontal = MyTvSpacing.md, vertical = MyTvSpacing.xs)
+            .uiNode(id = "vod.history.$index", role = "BUTTON", text = { label }, focused = focused)
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = MyTvColors.onSurface,
+        modifier = modifier,
+    )
+}
 
 private val SEARCH_WIDTH_DP = 360.dp
 private val SEARCH_HEIGHT_DP = 48.dp

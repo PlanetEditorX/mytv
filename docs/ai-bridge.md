@@ -99,7 +99,8 @@ curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <t
 
 # 4.2) 影视：跨插件搜索 / 指定插件与线路播放（state.vod 可见 pluginId/itemId/line）
 curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
-  -H 'content-type: application/json' -d '{"action":"vodSearch","args":{"keyword":"matrix"}}'
+  -H 'content-type: application/json' -d '{"action":"vodSearch","args":{"keyword":"matrix","page":1}}'
+# 返回 items / hits / hasMore；page 递增可翻页
 curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
   -H 'content-type: application/json' \
   -d '{"action":"playVod","args":{"id":"<itemId>","episode":1,"pluginId":"com.mytv.tvbox","line":2}}'
