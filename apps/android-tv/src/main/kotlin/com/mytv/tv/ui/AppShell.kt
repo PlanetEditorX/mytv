@@ -23,6 +23,7 @@ import com.mytv.tv.live.LiveController
 import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.ui.pages.LivePage
 import com.mytv.tv.ui.pages.PluginsPage
+import com.mytv.tv.ui.pages.SettingsActions
 import com.mytv.tv.ui.pages.SettingsPage
 import com.mytv.tv.ui.pages.VodPage
 import com.mytv.tv.vod.VodController
@@ -83,8 +84,8 @@ fun AppShell(
                     SettingsPage(
                         bridge = bridge,
                         sourceRepository = sourceRepository,
-                        onSourcesChanged = onSourcesChanged,
-                        onProbeSources = onProbeSources,
+                        liveState = liveState,
+                        actions = SettingsActions(onToggleChannelScope, onSourcesChanged, onProbeSources),
                     )
             }
         }

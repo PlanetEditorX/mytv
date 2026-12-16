@@ -25,8 +25,7 @@
 | `vod.history.<n>` / `vod.history.clear` | 搜索历史 / 清空 |
 | `vod.hot.<n>` | 中文热词（电影/电视剧/动漫/综艺/高分） |
 | `vod.recent.<n>` | 继续观看（标题/集/进度/线路） |
-| `vod.keyboard.toggle` / `vod.key.<字符>` | 遥控器屏幕键盘 |
-| `vod.keyboard.ime` | 调起系统输入法（中文） |
+| `vod.keyboard.toggle` / `vod.key.<字符>` | 遥控器屏幕键盘（手动打开，焦点移入输入框不会自动弹出） |
 | `vod.status` | 页面状态（搜索/换源提示） |
 | `vod.progress` | 可聚焦进度条（左右键 ±30s） |
 | `vod.ctl.back/forward/pause/retry/nextLine` | 播放控制 |
@@ -39,7 +38,7 @@
 - 搜索历史：最近 8 条持久化在 `mytv_vod_search`，可一键复用/清空。
 - 分页：插件返回 `hasMore` 时显示「加载更多」，累计命中后重新聚合去重。
 - 来源匹配评分：标题精确 100 / 包含 60 / 同年 +30 / 可播放 +5；豆瓣→TVBox 候选与 TVBox→豆瓣元数据都按分数取最优。
-- 遥控器输入：`屏幕键盘` 按钮打开 40 个按键（A-Z/0-9/空格/退格/搜索/关闭），方向键选择、OK 输入；`系统输入法` 可调起 IME 输入中文；另有热词 `电影/电视剧/动漫/综艺/高分` 一键搜索。
+- 遥控器输入：`vod.searchField` 只展示关键词，焦点移入**不会**自动弹键盘；按 OK/点击输入框后才展开 40 键屏幕键盘（A-Z/0-9/空格/退格/搜索/关闭），方向键选择、OK 输入。搜索或关闭键盘后焦点自动回到 `vod.searchField`（不再掉到 `nav.live`）。已移除系统输入法入口（`vod.keyboard.ime` / `BasicTextField`），中文可用热词 `电影/电视剧/动漫/综艺/高分` 或历史记录复搜。
 - 继续观看：`mytv_vod_history` 保存最近 20 条（插件+条目去重），播放中每 5s 节流写、起播/停止/退出强制写；点击 `vod.recent.<n>` 用原插件/线路续播。
 - 跨来源兜底：线路全部失败时尝试同片其它可播放来源（不同插件/条目），换源后重新拉剧集再切线路；来源切换最多 2 次，线路切换最多 3 次。
 - TVBox 配置地址通过 `setPluginConfig` 持久化，搜索/推荐/选集/播放自动注入 `config`。
@@ -82,7 +81,7 @@
 | 跨插件搜索 | `vodSearch matrix`：4 条来源（TVBox mock + 豆瓣 3 条），去重后 4 部，746ms |
 | 断线换线路 | 线路 A（404）播放 2.5s 后自动切线路 B，`resumeFromMs=140850`，继续播放 |
 | 线路解析 | `episodes` 返回 2 条线路；`play line=1/2` 分别命中 404/正常源，78ms/38ms |
-| 屏幕键盘 | `tap vod.key.M/A/T/R/I/X` → `vod.searchField=MATRIX` → 搜索 4 部 |
+| 屏幕键盘 | 焦点移到 `vod.searchField` 时 `vod.key.*` 节点数 0（不自动弹）；OK 弹出并聚焦 `vod.key.A`，再 OK 输入 `A`（`vod.key.A` 大写），`tap vod.key.search` → 搜索 2 部、焦点回到 `vod.searchField`；此前 `tap vod.key.M/A/T/R/I/X` → `vod.searchField=MATRIX` → 搜索 4 部 |
 | 豆瓣→可播放 | 搜索结果选「黑客帝国」→ 自动补 TVBox 来源 + 线路A/B + 选集 |
 | TVBox→豆瓣元数据 | 选 TVBox「MATRIX」→ `vod.meta=2026 年 · 评分 9.1 · 来源 TVBox 内容源` |
 | 进度条 | 聚焦 `vod.progress` 按右 → position 58.8s → 89.4s（+30s） |
@@ -92,7 +91,7 @@
 | 继续观看 | 播放后 prefs 记录 `黑客帝国 / 第1集 / line=2 / position=230088`；UI `vod.recent.0` 点击从 0:48 续播 |
 | 跨来源兜底 | 坏源（单线路 404）→ `线路已用尽，切换来源：TVBox 内容源` → 自动切到线路B 播放 |
 | 中文搜索 | 热词「电影」→ `搜索「电影」：2 部（3 条来源）` |
-| 设置页配置 | `settings.pluginConfigField` 显示当前 URL；URL 屏幕键盘输入并保存，`configured=true` |
+| 设置页配置 | 设置 → 影视与节目单：`settings.pluginConfigField` 显示当前 URL，焦点移入不弹键盘，按 OK 展开 `settings.kb.*` 整页键盘输入并保存，`settings.config.status` 提示结果，`configured=true` |
 
 ### 2026-12-16 AI Bridge VOD 回归（本轮修改后，无需进入搜索 UI）
 
@@ -105,7 +104,7 @@
 ## 已知限制
 
 - `adb shell input text` 无法注入 Compose BasicTextField；遥控器走屏幕键盘已验证（AI 可 `tap` 任意语义节点）。
-- 屏幕键盘只有 ASCII；中文走「系统输入法」或热词。未内置拼音/中文输入法（TV 固件是否带 IME 取决于设备）。
+- 屏幕键盘只有 ASCII；已移除系统输入法入口，中文可用热词/历史复搜（遥控器上不提供中文键盘）。
 - 默认推荐只取一个插件（优先 demodb→tvbox→首个可播放插件），跨插件聚合出现在搜索与来源切换。
 
 ## 待办

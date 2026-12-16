@@ -7,6 +7,9 @@ import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.mytv.core.diagnostics.AiBridgeDefaults
 import com.mytv.core.live.SupervisorPhase
 import com.mytv.core.plugins.PluginInstallResult
@@ -76,6 +79,10 @@ class BridgeController(
     var pairCode: String = prefs.getString(KEY_CODE, null) ?: newPairCode()
         private set
 
+    /** 配对/重置后自增，驱动设置页与桥接页刷新显示（Token、配对状态）。 */
+    var authRevision: Int by mutableStateOf(0)
+        private set
+
     fun currentToken(): String = prefs.getString(KEY_TOKEN, "") ?: ""
 
     fun isPaired(): Boolean = currentToken().isNotEmpty()
@@ -92,6 +99,14 @@ class BridgeController(
         }.getOrNull() ?: "<本机 IP>"
 
     fun adminUrl(): String = "http://${localIp()}:$port/admin"
+
+    /** 清除已配对 token 并换发新的 6 位配对码（设置页“重置配对”）。 */
+    fun regeneratePairing() {
+        prefs.edit().remove(KEY_TOKEN).apply()
+        pairCode = newPairCode()
+        mainHandler.post { authRevision += 1 }
+        Log.i(TAG, "AI Bridge pairing reset, new pair code issued")
+    }
 
     fun start() {
         if (server != null) {
@@ -164,6 +179,7 @@ class BridgeController(
         val token = UUID.randomUUID().toString().replace("-", "")
         prefs.edit().putString(KEY_TOKEN, token).apply()
         pairCode = newPairCode()
+        mainHandler.post { authRevision += 1 }
         Log.i(TAG, "AI Bridge paired, token issued")
         return BridgeResponse.json("""{"token":"$token","scope":"control"}""")
     }
@@ -223,6 +239,7 @@ class BridgeController(
                 onMain { controller.resume() }
                 actionOk(startedAt, true)
             }
+            "settingsInfo" -> doSettingsInfo(startedAt)
             "screenshot" -> actionError(startedAt, "E_ACTION_UNSUPPORTED", "screenshot disabled")
             else ->
                 sourceCommands.handle(action, args, startedAt)
@@ -537,6 +554,13 @@ class BridgeController(
         mainHandler.post(block)
     }
 
+    /**
+     * 设置页与管理台共用的只读信息（AI settingsInfo）：桥接地址/配对码/Token、EPG、插件配置、频道范围。
+     * 需要已授权 token；不回写事件，避免密钥进日志。
+     */
+    private fun doSettingsInfo(startedAt: Long): BridgeResponse =
+        BridgeResponse.json(buildSettingsInfoJson(this, session, System.currentTimeMillis() - startedAt))
+
     private fun stateJson(): String {
         val state = session.state
         val (revision, nodes) = UiRegistry.snapshot()
@@ -679,7 +703,22 @@ class BridgeController(
         private const val CHANNEL_PREFIX = "channel."
         private const val ADMIN_ASSET = "admin.html"
         private val WRITE_ACTIONS =
-            setOf("setConfig", "setPluginConfig", "installPlugin", "setSourceEnabled", "moveSource")
+            setOf(
+                "setConfig",
+                "setPluginConfig",
+                "installPlugin",
+                "setSource",
+                "setSources",
+                "resetSource",
+                "setSourceEnabled",
+                "moveSource",
+                "addSource",
+                "updateSource",
+                "removeSource",
+                "setChannelScope",
+                "setEpg",
+                "resetEpg",
+            )
     }
 }
 

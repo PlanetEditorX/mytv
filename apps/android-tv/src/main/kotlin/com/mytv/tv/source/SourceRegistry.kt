@@ -18,6 +18,12 @@ data class SourceEntry(
 
 enum class ToggleResult { OK, NOT_FOUND, LAST_ENABLED }
 
+/** 源增删改结果：UI / AI Bridge 据此给出可读提示。 */
+enum class SourceMutationResult { OK, NOT_FOUND, LAST_SOURCE, DUPLICATE, INVALID_URL }
+
+/** 频道源地址只接受 http(s) 绝对地址，避免把本地路径或空串写进注册表。 */
+internal fun isValidSourceUrl(url: String): Boolean = url.startsWith("http://") || url.startsWith("https://")
+
 /** 内置在线源默认清单：顺序即默认聚合顺序。 */
 internal object BuiltinSources {
     val all =
@@ -74,18 +80,15 @@ class SourceRegistry(
     private val onChanged: () -> Unit = {},
 ) {
     private var entries: List<SourceEntry> = emptyList()
-    private var custom: Boolean = false
 
     init {
         val stored = prefs.getString(KEY_ENTRIES, null)
         val parsed = stored?.let { runCatching { parse(it) }.getOrNull() }
         if (!parsed.isNullOrEmpty()) {
             entries = parsed
-            custom = prefs.getBoolean(KEY_CUSTOM, parsed.any { !it.builtin })
         } else {
             val legacy = legacyUrls()
             entries = if (legacy.isNotEmpty()) legacy.map { customEntry(it) } else BuiltinSources.all
-            custom = legacy.isNotEmpty()
             persist()
         }
     }
@@ -93,14 +96,14 @@ class SourceRegistry(
     @Synchronized
     fun snapshot(): List<SourceEntry> = entries.toList()
 
-    /** 是否由用户自定义源覆盖（setSource/setSources）。 */
+    /** 是否包含用户自定义源（setSource/setSources 或 UI 添加/编辑产生）。 */
     @Synchronized
-    fun isCustom(): Boolean = custom
+    fun isCustom(): Boolean = entries.any { !it.builtin }
 
     /** 默认内置源（4 个、默认顺序、全部启用）且未自定义。 */
     @Synchronized
     fun isDefaultBuiltIn(): Boolean =
-        !custom &&
+        !isCustom() &&
             entries.size == BuiltinSources.all.size &&
             entries.zip(BuiltinSources.all).all { (current, builtin) -> current.url == builtin.url && current.enabled }
 
@@ -174,16 +177,97 @@ class SourceRegistry(
     @Synchronized
     fun replaceWithCustom(urls: List<String>) {
         val old = entries.associateBy { it.url }
-        custom = true
         entries = urls.map { url -> old[url] ?: customEntry(url) }
         persist()
         onChanged()
     }
 
+    /** 追加一个源（设置页 / 网页管理 / AI addSource）；返回结果供调用方提示。 */
+    @Synchronized
+    fun add(
+        url: String,
+        name: String? = null,
+    ): SourceMutationResult {
+        val trimmed = url.trim()
+        val existing = entries.firstOrNull { it.url == trimmed }
+        return when {
+            !isValidSourceUrl(trimmed) -> SourceMutationResult.INVALID_URL
+            existing != null -> SourceMutationResult.DUPLICATE
+            else -> {
+                entries = entries + customEntry(trimmed, name)
+                persist()
+                onChanged()
+                SourceMutationResult.OK
+            }
+        }
+    }
+
+    /** 修改某个源的 URL 或名称；改 URL 后旧的探活结果失效。 */
+    @Synchronized
+    fun update(
+        index: Int,
+        url: String? = null,
+        name: String? = null,
+    ): SourceMutationResult {
+        val old = entries.getOrNull(index)
+        val newUrl = url?.trim()?.takeIf { it.isNotEmpty() } ?: old?.url.orEmpty()
+        val newName = name?.trim()?.takeIf { it.isNotEmpty() }
+        return when {
+            old == null -> SourceMutationResult.NOT_FOUND
+            !isValidSourceUrl(newUrl) -> SourceMutationResult.INVALID_URL
+            entries.anyIndexed { i, entry -> i != index && entry.url == newUrl } -> SourceMutationResult.DUPLICATE
+            else -> {
+                entries =
+                    entries.toMutableList().also {
+                        it[index] = updatedEntry(old, newUrl, newName)
+                    }
+                persist()
+                onChanged()
+                SourceMutationResult.OK
+            }
+        }
+    }
+
+    /** 删除某个源；至少保留一个源，避免注册表为空后无法加载。 */
+    @Synchronized
+    fun remove(index: Int): SourceMutationResult {
+        if (index !in entries.indices) {
+            return SourceMutationResult.NOT_FOUND
+        }
+        return if (entries.size <= 1) {
+            SourceMutationResult.LAST_SOURCE
+        } else {
+            entries = entries.toMutableList().also { it.removeAt(index) }
+            persist()
+            onChanged()
+            SourceMutationResult.OK
+        }
+    }
+
+    private fun updatedEntry(
+        old: SourceEntry,
+        newUrl: String,
+        newName: String?,
+    ): SourceEntry {
+        val builtin = BuiltinSources.all.firstOrNull { it.url == newUrl }
+        val urlChanged = newUrl != old.url
+        return old.copy(
+            url = newUrl,
+            name = newName ?: builtin?.name ?: if (old.builtin) fallbackName(newUrl) else old.name,
+            builtin = builtin != null,
+            fallbackAsset = builtin?.fallbackAsset,
+            probeOk = if (urlChanged) null else old.probeOk,
+            probeChannels = if (urlChanged) null else old.probeChannels,
+            probeAtMs = if (urlChanged) 0L else old.probeAtMs,
+        )
+    }
+
+    private inline fun <T> List<T>.anyIndexed(predicate: (Int, T) -> Boolean): Boolean =
+        indices.any { index -> predicate(index, this[index]) }
+
     /** 回到默认内置 4 源（默认顺序、全部启用）。 */
     @Synchronized
     fun resetToBuiltIn() {
-        custom = false
         entries = BuiltinSources.all
         persist()
         onChanged()
@@ -203,7 +287,10 @@ class SourceRegistry(
             obj.put("probeAtMs", entry.probeAtMs)
             array.put(obj)
         }
-        prefs.edit().putString(KEY_ENTRIES, array.toString()).putBoolean(KEY_CUSTOM, custom).apply()
+        prefs.edit()
+            .putString(KEY_ENTRIES, array.toString())
+            .putBoolean(KEY_CUSTOM, entries.any { !it.builtin })
+            .apply()
     }
 
     private fun legacyUrls(): List<String> {
@@ -239,14 +326,25 @@ class SourceRegistry(
             probeAtMs = obj.optLong("probeAtMs", 0L),
         )
 
-    private fun customEntry(url: String): SourceEntry {
+    private fun customEntry(
+        url: String,
+        name: String? = null,
+    ): SourceEntry {
         val builtin = BuiltinSources.all.firstOrNull { it.url == url }
+        val given = name?.trim()?.takeIf { it.isNotEmpty() }
         if (builtin != null) {
-            return builtin
+            return if (given == null) builtin else builtin.copy(name = given)
         }
-        val host = runCatching { java.net.URL(url).host }.getOrNull()?.takeIf { it.isNotBlank() }
-        return SourceEntry(url = url, name = host ?: "自定义源", builtin = false)
+        return SourceEntry(
+            url = url,
+            name = given ?: fallbackName(url),
+            builtin = false,
+            fallbackAsset = null,
+        )
     }
+
+    private fun fallbackName(url: String): String =
+        runCatching { java.net.URL(url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: "自定义源"
 
     companion object {
         private const val KEY_ENTRIES = "sourceRegistry"

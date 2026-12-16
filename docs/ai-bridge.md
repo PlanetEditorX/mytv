@@ -22,19 +22,23 @@
 - `core/protocol/schema/*.json`（消息体）
 - `core/diagnostics/.../AiBridgeContract.kt`（Kotlin 侧路由常量与配对类型）
 
-## 管理网页 v1（`GET /admin`）
+## 管理网页 v2（`GET /admin`）
 
-设备内单文件页面（`assets/admin.html`，无构建步骤、无外部依赖），设置页会显示实际地址
-`http://<本机 IP>:8686/admin`。
+设备内单文件页面（`assets/admin.html`，无构建步骤、无外部依赖），电视「设置 → AI 与网页管理」直接显示
+实际地址 `http://<本机 IP>:8686/admin`、6 位配对码与 AI Token 原文；网页上也可看到当前配对码与 Token。
 
-- 登录：粘贴 token（localStorage）或用电视设置页 6 位配对码换 token；
-- 概览：supervisor / live / 源数量 / 插件数量，频道按钮来自 `/v1/ui/tree`；
-- 直播源：多行 URL → `setSources`，回退内置源 → `resetSource`；
-- 插件：启停、卸载、回滚；市场索引 URL → `marketIndex` → `marketInstall`；
+- 登录：粘贴 token（localStorage）或用 6 位配对码换 token；
+- 概览：supervisor / live / 频道数量 / 插件数量、频道范围切换（`setChannelScope`）、http 控制（play/pause/resume）、快速播放频道；
+- 直播源：表格展示 `listSources`（内置标记、启停、探活结果、脱敏 URL），支持上移/下移/停用/启用/改名/改地址（`updateSource`）/删除（`removeSource`），添加源表单（`addSource`）、探测全部源（`probeSources`）、恢复默认源（`resetSource`）；
+- 影视与节目单：TVBox 配置地址（`setPluginConfig`，可清空）、EPG 地址（`setEpg` / `resetEpg`）；
+- 插件：启停（`setPluginEnabled`）、回滚（`rollbackPlugin`）、卸载（`uninstallPlugin`）、市场索引/安装（`marketIndex` / `marketInstall`）；
+- 桥接与密钥：显示配对码与 Token（复制按钮），附 AI 调用示例；
 - 诊断：下载 `/v1/diagnostics/bundle`、查看最近事件。
 
 安全：页面不内嵌 token，`/v1/*` 仍返回 401 除非带 Bearer；服务无 CORS 头，跨站请求无法携带
-Authorization。实测（2026-12-15）：页面 200 / 17KB，无 token 访问 `/v1/state` 返回 401。
+Authorization。网页与电视设置页对源/配置的写操作走同一套 AI Bridge 动作（均记审计事件）。
+密钥显示说明：Token 与配对码仅在局域网内、且需要先登录管理网页或打开电视设置页才能看到；
+「重置配对」会清除已配对 Token 并立即换发新 6 位配对码，所有旧客户端随即 401。
 
 ## 安全默认值
 
@@ -118,6 +122,27 @@ curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <t
 curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
   -H 'content-type: application/json' -d '{"action":"probeSources"}'
 # 并行探测全部源（内置走镜像/缓存，自定义直连），返回带 probeOk/probeChannels/probeAtMs 的 entries
+
+# 4.1.3) 源增删改（电视设置页「频道与直播源」同一套注册表）
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' \
+  -d '{"action":"addSource","args":{"name":"我的源","url":"http://host/a.m3u"}}'
+# 成功即重新拉取聚合；重复 URL → E_BAD_REQUEST "source already exists"；非 http(s) → "url must start with http:// or https://"
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' \
+  -d '{"action":"updateSource","args":{"index":4,"name":"改名","url":"http://host/b.m3u"}}'
+# 只传 url 或 name 之一即可；改 url 会清空该源旧探活结果
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' -d '{"action":"removeSource","args":{"index":4}}'
+# 至少保留一个源，删到仅剩一个时返回 E_BAD_REQUEST "keep at least one source"
+
+# 4.1.4) 设置页信息汇总（一次性读取配对码/Token/EPG/插件配置/频道范围）
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' -d '{"action":"settingsInfo"}'
+# => {"ok":true,"bridge":{ip,port,baseUrl,adminUrl,paired,pairCode,token,scope},
+#     "epg":{url,label,programmes},"pluginConfigs":{id:url|null},
+#     "showingAllChannels":false,"channelCount":50,"totalChannelCount":667}
+# 电视设置页「AI 与网页管理」与 admin.html 都基于它展示密钥；重置配对只在电视设置页做（需二次确认 4s 内）
 
 # 4.2) 影视：跨插件搜索 / 指定插件与线路播放（state.vod 可见 pluginId/itemId/line）
 curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \

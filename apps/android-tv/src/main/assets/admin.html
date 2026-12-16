@@ -37,10 +37,10 @@
     z-index: 2;
   }
   header h1 { font-size: 16px; margin: 0; font-weight: 600; }
-  #status { margin-left: auto; color: var(--muted); font-size: 12px; }
+  #status { margin-left: auto; color: var(--muted); font-size: 12px; max-width: 55vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #status.ok { color: var(--ok); }
   #status.bad { color: var(--bad); }
-  main { padding: 16px 20px 40px; max-width: 1080px; margin: 0 auto; }
+  main { padding: 16px 20px 48px; max-width: 1180px; margin: 0 auto; }
   .card {
     background: var(--card);
     border: 1px solid var(--line);
@@ -61,6 +61,7 @@
     font: inherit;
     width: 100%;
   }
+  input.grow { flex: 1 1 220px; width: auto; }
   textarea { min-height: 92px; resize: vertical; }
   button {
     background: #232836;
@@ -81,26 +82,39 @@
   .tab.active { display: block; }
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; white-space: nowrap; }
+  td button { margin: 2px 4px 2px 0; padding: 5px 9px; }
   .muted { color: var(--muted); }
+  .ok { color: var(--ok); }
+  .warn { color: var(--warn); }
+  .bad { color: var(--bad); }
   .list { list-style: none; padding: 0; margin: 8px 0 0; }
-  .list li { padding: 6px 0; border-bottom: 1px dashed var(--line); word-break: break-all; }
-  .channels { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-  .channels button { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  pre {
+  .list li { padding: 8px 0; border-bottom: 1px dashed var(--line); word-break: break-all; }
+  .channels { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; max-height: 220px; overflow: auto; }
+  .channels button { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  pre, code.secret {
     background: #0b0d12;
     border: 1px solid var(--line);
     border-radius: 8px;
     padding: 10px;
     overflow: auto;
-    max-height: 320px;
     font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
+  pre { max-height: 360px; }
+  code.secret { display: block; margin-top: 4px; word-break: break-all; color: #9fd0ff; }
   h2 { font-size: 14px; margin: 0 0 10px; }
-  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; line-height: 1.5; }
-  @media (max-width: 640px) {
+  h3 { font-size: 13px; margin: 14px 0 8px; color: var(--muted); font-weight: 600; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; line-height: 1.6; }
+  .tag { display: inline-block; font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; color: var(--muted); margin-left: 4px; }
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 8px 12px; align-items: start; }
+  .kv .k { padding-top: 4px; }
+  .divider { height: 1px; background: var(--line); margin: 12px 0; }
+  @media (max-width: 720px) {
     main { padding: 12px; }
     header { padding: 12px; }
+    .kv { grid-template-columns: 1fr; }
+    table { display: block; overflow-x: auto; }
   }
 </style>
 </head>
@@ -112,20 +126,22 @@
 <main>
   <section class="card">
     <div class="row">
-      <input id="token" type="password" placeholder="粘贴 AI Bridge token" />
+      <input id="token" class="grow" type="password" placeholder="粘贴 AI Token（Bearer）" />
       <button id="connect" class="primary">连接</button>
     </div>
     <div class="row" style="margin-top: 8px">
-      <input id="pairCode" type="text" placeholder="或输入电视设置页的 6 位配对码" />
-      <button id="pair">配对</button>
+      <input id="pairCode" class="grow" type="text" placeholder="或输入电视「AI 与网页管理」里的 6 位配对码" />
+      <button id="pair">配对换 Token</button>
     </div>
-    <div class="hint">token 只保存在浏览器 localStorage；管理页本身不内置 token。</div>
+    <div class="hint">Token 只保存在本浏览器 localStorage；配对码在电视「设置 → AI 与网页管理」直接显示。管理页本身不内置 Token。</div>
   </section>
 
   <nav class="tabs">
     <button data-tab="overview" class="active">概览</button>
     <button data-tab="sources">直播源</button>
+    <button data-tab="vod">影视与节目单</button>
     <button data-tab="plugins">插件</button>
+    <button data-tab="bridge">桥接与密钥</button>
     <button data-tab="diag">诊断</button>
   </nav>
 
@@ -139,36 +155,79 @@
         <div><div class="k">播放</div><div class="v" id="ov-playback">-</div></div>
         <div><div class="k">线路</div><div class="v" id="ov-line">-</div></div>
         <div><div class="k">位置 / 缓冲</div><div class="v" id="ov-position">-</div></div>
-        <div><div class="k">源数量</div><div class="v" id="ov-sources">-</div></div>
-        <div><div class="k">插件数量</div><div class="v" id="ov-plugins">-</div></div>
+        <div><div class="k">频道范围</div><div class="v" id="ov-scope">-</div></div>
+        <div><div class="k">源 / 插件</div><div class="v" id="ov-counts">-</div></div>
       </div>
       <div class="row" style="margin-top: 12px">
-        <button id="btn-refresh">刷新</button>
+        <button id="btn-refresh" class="primary">刷新</button>
         <button id="btn-pause">暂停</button>
         <button id="btn-resume">继续</button>
-        <button id="btn-premiere" class="primary">播放第一个频道</button>
+        <button id="btn-premiere">播放第一个频道</button>
+        <button id="btn-scope">切换频道范围</button>
       </div>
+      <div class="hint">频道按钮来自 /v1/ui/tree 的 channel.* 节点；当前不在直播页或无频道时为空。</div>
     </div>
     <div class="card">
-      <h2>频道</h2>
+      <h2>频道快速切台</h2>
       <div id="channels" class="channels"></div>
-      <div class="hint">点击频道即切台；列表来自 /v1/ui/tree 的 channel.* 节点。</div>
     </div>
   </section>
 
   <section id="tab-sources" class="tab">
     <div class="card">
-      <h2>当前源</h2>
-      <ul id="source-list" class="list"></ul>
+      <h2>频道范围</h2>
+      <div class="row">
+        <span id="scope-label" class="v" style="margin-top:0">-</span>
+        <button id="scope-toggle" class="primary">切换</button>
+      </div>
+      <div class="hint">默认仅央视/卫视；切到全部频道只重算本地列表，不重新联网、不打断播放。</div>
     </div>
     <div class="card">
-      <h2>设置直播源（每行一个 M3U/TXT 地址）</h2>
-      <textarea id="source-input" placeholder="http://example.com/a.m3u&#10;http://example.com/b.m3u"></textarea>
-      <div class="row" style="margin-top: 10px">
-        <button id="source-save" class="primary">保存并聚合</button>
-        <button id="source-reset" class="bad">回退内置源</button>
+      <h2>频道源管理</h2>
+      <div class="row" style="margin-bottom: 10px">
+        <button id="sources-probe" class="primary">探测全部源</button>
+        <button id="sources-reset" class="bad">恢复默认 4 个内置源</button>
       </div>
-      <div class="hint">多源会按标准频道名合并线路，并重建为「央视 / 卫视 / 其他」三组。</div>
+      <table>
+        <thead><tr><th>#</th><th>名称</th><th>地址</th><th>状态</th><th>探活</th><th>操作</th></tr></thead>
+        <tbody id="source-rows"></tbody>
+      </table>
+      <div class="hint">启停 / 排序 / 增删改都会按新配置重新拉取并聚合频道；每个源至少保留一个启用项、至少保留一个源。</div>
+    </div>
+    <div class="card">
+      <h2>添加频道源</h2>
+      <div class="row">
+        <input id="source-name" class="grow" type="text" placeholder="名称（可选，默认取域名）" />
+        <input id="source-url" class="grow" type="text" placeholder="M3U / TXT 地址（http:// 或 https://）" />
+        <button id="source-add" class="primary">添加</button>
+      </div>
+      <div class="hint">自定义源与内置源一起参与跨源聚合；编辑地址时需输入完整 URL（列表中展示的是脱敏地址）。</div>
+    </div>
+  </section>
+
+  <section id="tab-vod" class="tab">
+    <div class="card">
+      <h2>影视内容插件（TVBox）</h2>
+      <div class="k">当前配置</div>
+      <div class="v" id="tvbox-current">-</div>
+      <div class="row" style="margin-top: 10px">
+        <input id="tvbox-url" class="grow" type="text" placeholder="TVBox config.json 地址" />
+        <button id="tvbox-save" class="primary">保存配置</button>
+        <button id="tvbox-clear" class="bad">清空配置</button>
+      </div>
+      <h3>已配置插件</h3>
+      <ul id="configured-plugins" class="list"></ul>
+    </div>
+    <div class="card">
+      <h2>节目单（EPG / XMLTV）</h2>
+      <div class="k">当前节目单</div>
+      <div class="v" id="epg-current">-</div>
+      <div class="row" style="margin-top: 10px">
+        <input id="epg-url" class="grow" type="text" placeholder="XMLTV 地址" />
+        <button id="epg-save" class="primary">保存并刷新</button>
+        <button id="epg-clear" class="bad">清除节目单</button>
+      </div>
+      <div class="hint">保存后设备会立即下载并解析 XMLTV；节目条数会显示在上方。</div>
     </div>
   </section>
 
@@ -179,15 +238,45 @@
         <thead><tr><th>插件</th><th>版本</th><th>状态</th><th>操作</th></tr></thead>
         <tbody id="plugin-rows"></tbody>
       </table>
+      <div class="hint">仅接受 Ed25519 验签通过的 .tvp；卸载后可在电视重新安装。</div>
     </div>
     <div class="card">
       <h2>插件市场</h2>
       <div class="row">
-        <input id="market-url" type="text" placeholder="http://host/index.json" />
+        <input id="market-url" class="grow" type="text" placeholder="http://host/index.json" />
         <button id="market-load" class="primary">验签并列出</button>
       </div>
       <ul id="market-list" class="list"></ul>
       <div class="hint">索引与安装包都会做 Ed25519 验签；安装后可回滚到上一版本。</div>
+    </div>
+  </section>
+
+  <section id="tab-bridge" class="tab">
+    <div class="card">
+      <h2>AI Bridge 与密钥</h2>
+      <div class="kv">
+        <div class="k">AI Bridge 地址</div><div class="v" id="br-base">-</div>
+        <div class="k">管理网页</div><div class="v" id="br-admin">-</div>
+        <div class="k">配对状态</div><div class="v" id="br-paired">-</div>
+        <div class="k">配对码（6 位）</div><div class="v"><code class="secret" id="br-code">-</code></div>
+        <div class="k">AI Token（Bearer）</div><div class="v"><code class="secret" id="br-token">-</code></div>
+      </div>
+      <div class="row" style="margin-top: 12px">
+        <button id="copy-token">复制 Token</button>
+        <button id="copy-code">复制配对码</button>
+        <button id="bridge-refresh">刷新</button>
+      </div>
+      <div class="hint">Token 需要保密；如需更换 Token 或解除配对，请在电视「设置 → AI 与网页管理 → 重置配对」。本页只读展示，不会把密钥写进日志。</div>
+    </div>
+    <div class="card">
+      <h2>AI 调用速查</h2>
+<pre id="bridge-example">-</pre>
+      <div class="hint">
+        源管理动作：listSources / setSource / setSources / addSource / updateSource / removeSource / resetSource /
+        setSourceEnabled / moveSource / probeSources / setChannelScope；
+        内容与节目单：setPluginConfig / setEpg / resetEpg / installPlugin / marketIndex / marketInstall / rollbackPlugin；
+        其余：key / tap / play / switchLine / vodSearch / playVod / pause / resume / settingsInfo。
+      </div>
     </div>
   </section>
 
@@ -196,7 +285,7 @@
       <h2>诊断包</h2>
       <div class="row">
         <button id="diag-download" class="primary">下载诊断 zip</button>
-        <button id="events-refresh">刷新事件</button>
+        <button id="events-refresh">刷新最近事件</button>
       </div>
       <div class="hint">诊断包含 state / ui-tree / events / timeline / config（已脱敏）。</div>
     </div>
@@ -210,9 +299,13 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  let token = localStorage.getItem("mytv_token") || "";
-  let state = null;
-  let timer = null;
+  const state = {
+    token: localStorage.getItem("mytv_token") || "",
+    snapshot: null,
+    sources: [],
+    info: null,
+    timer: null,
+  };
 
   function setStatus(text, kind) {
     const el = $("status");
@@ -223,7 +316,7 @@
   async function request(path, options) {
     const opts = options || {};
     const headers = Object.assign({}, opts.headers || {});
-    if (token) headers["Authorization"] = "Bearer " + token;
+    if (state.token) headers["Authorization"] = "Bearer " + state.token;
     if (opts.body) headers["content-type"] = "application/json";
     const res = await fetch(path, Object.assign({}, opts, { headers }));
     const text = await res.text();
@@ -242,133 +335,260 @@
       body: JSON.stringify({ action: name, args: args || {} }),
     });
     if (data && data.ok === false) {
-      throw new Error(data.error ? data.error.message : "动作失败");
+      const err = data.error || {};
+      throw new Error((err.code ? err.code + ": " : "") + (err.message || "动作失败"));
     }
     return data;
   }
 
-  function cell(text) {
+  function el(tag, text, cls) {
+    const node = document.createElement(tag);
+    if (text != null) node.textContent = String(text);
+    if (cls) node.className = cls;
+    return node;
+  }
+
+  function button(label, cls, onClick) {
+    const b = el("button", label, cls);
+    b.onclick = () => run(onClick);
+    return b;
+  }
+
+  function rowCell(children) {
     const td = document.createElement("td");
-    td.textContent = text == null ? "" : String(text);
+    children.forEach((c) => td.appendChild(c));
     return td;
   }
 
+  function run(task) {
+    return Promise.resolve()
+      .then(task)
+      .then(() => refreshAll())
+      .catch((error) => setStatus(error.message, "bad"));
+  }
+
+  function formatTime(ms) {
+    if (!ms) return "--";
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, "0");
+    return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+  }
+
   function renderOverview() {
-    const route = state.route || {};
-    const supervisor = state.supervisor || {};
-    const live = state.live || {};
+    const s = state.snapshot || {};
+    const route = s.route || {};
+    const supervisor = s.supervisor || {};
+    const live = s.live || {};
     $("ov-page").textContent = route.page || "-";
     $("ov-supervisor").textContent = supervisor.state || "-";
     $("ov-channel").textContent = live.channelName || "-";
     $("ov-playback").textContent = live.playback || "-";
     $("ov-line").textContent = live.lineTotal ? live.lineIndex + " / " + live.lineTotal : "-";
-    $("ov-position").textContent =
-      (live.positionMs || 0) + " ms / " + (live.bufferedMs || 0) + " ms";
-    $("ov-sources").textContent = String((state.sources || []).length);
-    $("ov-plugins").textContent = String((state.plugins || []).length);
+    $("ov-position").textContent = (live.positionMs || 0) + " ms / " + (live.bufferedMs || 0) + " ms";
+    $("ov-scope").textContent = (s.showingAllChannels ? "全部频道" : "仅央视/卫视") +
+      " · " + (s.channelCount || 0) + " / " + (s.totalChannelCount || 0);
+    $("ov-counts").textContent = state.sources.length + " 个源 / " + ((s.plugins || []).length) + " 个插件";
+    $("btn-scope").textContent = s.showingAllChannels ? "切回仅央视/卫视" : "切到全部频道";
+  }
+
+  function renderScope() {
+    const s = state.snapshot || {};
+    const showingAll = !!s.showingAllChannels;
+    $("scope-label").textContent = "当前：" + (showingAll ? "全部频道" : "仅央视/卫视") +
+      " · 显示 " + (s.channelCount || 0) + " / 共 " + (s.totalChannelCount || 0) + " 个频道";
+    $("scope-toggle").textContent = showingAll ? "仅看央视/卫视（默认）" : "显示全部频道";
   }
 
   function renderSources() {
-    const list = $("source-list");
+    renderScope();
+    const body = $("source-rows");
+    body.textContent = "";
+    state.sources.forEach((entry, index) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(el("td", index + 1));
+      const nameTd = document.createElement("td");
+      nameTd.appendChild(el("span", entry.name));
+      if (entry.builtin) nameTd.appendChild(el("span", "内置", "tag"));
+      tr.appendChild(nameTd);
+      tr.appendChild(el("td", entry.url, "muted"));
+      tr.appendChild(el("td", entry.enabled ? "已启用" : "已停用", entry.enabled ? "ok" : "muted"));
+      const probe = entry.probeOk == null ? "未探测"
+        : (entry.probeOk ? "可达 · " + (entry.probeChannels || 0) + " 频道 · " + formatTime(entry.probeAtMs)
+          : "不可达 · " + formatTime(entry.probeAtMs));
+      tr.appendChild(el("td", probe, entry.probeOk === true ? "ok" : (entry.probeOk === false ? "bad" : "muted")));
+      const ops = [];
+      if (index > 0) {
+        ops.push(button("上移", "", () => action("moveSource", { index, direction: "up" })));
+      }
+      if (index < state.sources.length - 1) {
+        ops.push(button("下移", "", () => action("moveSource", { index, direction: "down" })));
+      }
+      ops.push(button(entry.enabled ? "停用" : "启用", "", () =>
+        action("setSourceEnabled", { index, enabled: !entry.enabled })));
+      ops.push(button("改名", "", () => {
+        const name = window.prompt("新的源名称（留空取消）", entry.name);
+        if (!name || name.trim() === "" || name.trim() === entry.name) return null;
+        return action("updateSource", { index, name: name.trim() });
+      }));
+      ops.push(button("改地址", "", () => {
+        const url = window.prompt("输入新的完整地址（http:// 或 https://；留空取消）", "");
+        if (!url || url.trim() === "") return null;
+        return action("updateSource", { index, url: url.trim() });
+      }));
+      if (state.sources.length > 1) {
+        ops.push(button("删除", "bad", () => {
+          if (!window.confirm("确认删除频道源「" + entry.name + "」？")) return null;
+          return action("removeSource", { index });
+        }));
+      }
+      tr.appendChild(rowCell(ops));
+      body.appendChild(tr);
+    });
+    if (!state.sources.length) {
+      const tr = document.createElement("tr");
+      const td = el("td", "暂无频道源", "muted");
+      td.colSpan = 6;
+      tr.appendChild(td);
+      body.appendChild(tr);
+    }
+  }
+
+  function renderVod() {
+    const info = state.info || {};
+    const configs = info.pluginConfigs || {};
+    const current = configs["com.mytv.tvbox"];
+    $("tvbox-current").textContent = current ? current : "未配置";
+    $("tvbox-current").className = "v" + (current ? "" : " muted");
+    $("tvbox-url").placeholder = current ? "输入新的 config.json 地址以替换" : "TVBox config.json 地址";
+    const list = $("configured-plugins");
     list.textContent = "";
-    (state.sources || []).forEach((url) => {
-      const li = document.createElement("li");
-      li.textContent = url;
+    const ids = Object.keys(configs).filter((id) => configs[id]);
+    ids.forEach((id) => {
+      const li = el("li", id + "：" + configs[id]);
       list.appendChild(li);
     });
-    if (!list.children.length) {
-      const li = document.createElement("li");
-      li.textContent = "内置源";
-      list.appendChild(li);
-    }
+    if (!ids.length) list.appendChild(el("li", "暂无已配置插件", "muted"));
+    const epg = info.epg || {};
+    $("epg-current").textContent = (epg.label || "未配置") + " · " + (epg.programmes || 0) + " 条" +
+      (epg.url ? " · " + epg.url : "");
+    $("epg-url").placeholder = epg.url ? epg.url : "XMLTV 地址";
   }
 
   function renderPlugins() {
     const body = $("plugin-rows");
     body.textContent = "";
-    (state.plugins || []).forEach((plugin) => {
+    const plugins = (state.snapshot && state.snapshot.plugins) || [];
+    plugins.forEach((plugin) => {
       const tr = document.createElement("tr");
-      tr.appendChild(cell(plugin.id));
-      tr.appendChild(cell(plugin.version));
-      tr.appendChild(cell(plugin.enabled ? "已启用" : "已停用"));
-      const ops = document.createElement("td");
-      const toggle = document.createElement("button");
-      toggle.textContent = plugin.enabled ? "停用" : "启用";
-      toggle.onclick = () => run(() => action("setPluginEnabled", { id: plugin.id, enabled: !plugin.enabled }));
-      const rollback = document.createElement("button");
-      rollback.textContent = "回滚";
-      rollback.onclick = () => run(() => action("rollbackPlugin", { id: plugin.id }));
-      const uninstall = document.createElement("button");
-      uninstall.textContent = "卸载";
-      uninstall.className = "bad";
-      uninstall.onclick = () => {
-        if (window.confirm("确认卸载 " + plugin.id + "？")) {
-          run(() => action("uninstallPlugin", { id: plugin.id }));
-        }
-      };
-      ops.append(toggle, document.createTextNode(" "), rollback, document.createTextNode(" "), uninstall);
-      tr.appendChild(ops);
+      tr.appendChild(el("td", plugin.id));
+      tr.appendChild(el("td", plugin.version));
+      tr.appendChild(el("td", plugin.enabled ? "已启用" : "已停用", plugin.enabled ? "ok" : "muted"));
+      const ops = [
+        button(plugin.enabled ? "停用" : "启用", "", () =>
+          action("setPluginEnabled", { id: plugin.id, enabled: !plugin.enabled })),
+        button("回滚", "", () => action("rollbackPlugin", { id: plugin.id })),
+        button("卸载", "bad", () => {
+          if (!window.confirm("确认卸载 " + plugin.id + "？")) return null;
+          return action("uninstallPlugin", { id: plugin.id });
+        }),
+      ];
+      tr.appendChild(rowCell(ops));
       body.appendChild(tr);
     });
-    if (!body.children.length) {
+    if (!plugins.length) {
       const tr = document.createElement("tr");
-      const td = cell("暂无插件");
+      const td = el("td", "暂无插件", "muted");
       td.colSpan = 4;
       tr.appendChild(td);
       body.appendChild(tr);
     }
   }
 
+  function renderBridge() {
+    const bridge = (state.info && state.info.bridge) || {};
+    $("br-base").textContent = bridge.baseUrl || "-";
+    $("br-admin").textContent = bridge.adminUrl || "-";
+    const paired = !!bridge.paired;
+    $("br-paired").textContent = paired ? "已配对" : "未配对";
+    $("br-paired").className = "v " + (paired ? "ok" : "warn");
+    $("br-code").textContent = bridge.pairCode || "-";
+    $("br-token").textContent = bridge.token || "（尚未配对，暂无 Token）";
+    const base = bridge.baseUrl || "http://<设备IP>:8686";
+    const token = bridge.token || "<Token>";
+    $("bridge-example").textContent = [
+      "# 1) 读状态与设置信息",
+      "curl -s " + base + "/v1/state -H \"Authorization: Bearer " + token + "\"",
+      "curl -s -X POST " + base + "/v1/actions -H \"Authorization: Bearer " + token + "\" \\",
+      "  -H 'content-type: application/json' -d '{\"action\":\"settingsInfo\"}'",
+      "",
+      "# 2) 管理频道源（新增 / 改名 / 停用 / 删除 / 恢复默认）",
+      "curl -s -X POST " + base + "/v1/actions -H \"Authorization: Bearer " + token + "\" \\",
+      "  -H 'content-type: application/json' \\",
+      "  -d '{\"action\":\"addSource\",\"args\":{\"name\":\"我的源\",\"url\":\"http://host/list.m3u\"}}'",
+      "curl -s -X POST " + base + "/v1/actions -H \"Authorization: Bearer " + token + "\" \\",
+      "  -H 'content-type: application/json' -d '{\"action\":\"listSources\"}'",
+      "",
+      "# 3) 频道范围 / TVBox 配置 / EPG",
+      "curl -s -X POST " + base + "/v1/actions -H \"Authorization: Bearer " + token + "\" \\",
+      "  -H 'content-type: application/json' -d '{\"action\":\"setChannelScope\",\"args\":{\"all\":true}}'",
+      "curl -s -X POST " + base + "/v1/actions -H \"Authorization: Bearer " + token + "\" \\",
+      "  -H 'content-type: application/json' -d '{\"action\":\"setPluginConfig\",\"args\":{\"id\":\"com.mytv.tvbox\",\"config\":\"http://host/config.json\"}}'",
+    ].join("\n");
+  }
+
+  function renderAll() {
+    renderOverview();
+    renderSources();
+    renderVod();
+    renderPlugins();
+    renderBridge();
+  }
+
+  async function refreshAll() {
+    if (!state.token) {
+      setStatus("未连接：请粘贴 Token 或输入电视上的配对码", "");
+      return;
+    }
+    try {
+      const [snapshot, sourcesRes, infoRes] = await Promise.all([
+        request("/v1/state"),
+        action("listSources"),
+        action("settingsInfo"),
+      ]);
+      state.snapshot = snapshot;
+      state.sources = sourcesRes.entries || [];
+      state.info = infoRes;
+      renderAll();
+      setStatus("已连接 · " + new Date().toLocaleTimeString(), "ok");
+      if (document.querySelector('.tabs button.active').dataset.tab === "overview") {
+        loadChannels();
+      }
+    } catch (error) {
+      setStatus(error.message, "bad");
+    }
+  }
+
   async function loadChannels() {
     const box = $("channels");
-    box.textContent = "";
     try {
       const tree = await request("/v1/ui/tree");
+      box.textContent = "";
       (tree.nodes || [])
         .filter((node) => String(node.id || "").indexOf("channel.") === 0)
         .forEach((node) => {
-          const button = document.createElement("button");
-          button.textContent = node.text || node.id;
-          button.onclick = () => run(() => action("play", { channelId: String(node.id).slice("channel.".length) }));
-          box.appendChild(button);
+          box.appendChild(button(node.text || node.id, "", () =>
+            action("play", { channelId: String(node.id).slice("channel.".length) })));
         });
-      if (!box.children.length) {
-        box.textContent = "暂无频道";
-      }
+      if (!box.children.length) box.appendChild(el("span", "当前界面没有可见的频道节点（请切到直播页）", "muted"));
     } catch (error) {
       box.textContent = error.message;
     }
   }
 
-  async function refresh() {
-    if (!token) {
-      setStatus("未连接", "");
-      return;
-    }
-    try {
-      state = await request("/v1/state");
-      renderOverview();
-      renderSources();
-      renderPlugins();
-      setStatus("已连接", "ok");
-    } catch (error) {
-      setStatus(error.message, "bad");
-    }
-  }
-
-  async function run(task) {
-    try {
-      await task();
-      await refresh();
-    } catch (error) {
-      setStatus(error.message, "bad");
-    }
-  }
-
   $("connect").onclick = () => {
-    token = $("token").value.trim();
-    localStorage.setItem("mytv_token", token);
-    refresh().then(loadChannels);
+    state.token = $("token").value.trim();
+    localStorage.setItem("mytv_token", state.token);
+    refreshAll();
   };
 
   $("pair").onclick = async () => {
@@ -381,41 +601,74 @@
         body: JSON.stringify({ code: code }),
       });
       const data = await res.json();
-      if (!res.ok || !data.token) throw new Error(data.message || "配对失败");
-      token = data.token;
-      localStorage.setItem("mytv_token", token);
-      $("token").value = token;
-      await refresh();
-      await loadChannels();
-      setStatus("已配对", "ok");
+      if (!res.ok || !data.token) throw new Error(data.message || "配对失败：配对码不正确");
+      state.token = data.token;
+      localStorage.setItem("mytv_token", state.token);
+      $("token").value = state.token;
+      $("pairCode").value = "";
+      await refreshAll();
+      setStatus("已配对并连接", "ok");
     } catch (error) {
       setStatus(error.message, "bad");
     }
   };
 
-  $("btn-refresh").onclick = () => refresh().then(loadChannels);
+  $("btn-refresh").onclick = () => refreshAll();
   $("btn-pause").onclick = () => run(() => action("pause"));
   $("btn-resume").onclick = () => run(() => action("resume"));
-  $("btn-premiere").onclick = async () => {
-    try {
-      const tree = await request("/v1/ui/tree");
-      const node = (tree.nodes || []).find((item) => String(item.id || "").indexOf("channel.") === 0);
-      if (!node) throw new Error("没有频道");
-      await run(() => action("play", { channelId: String(node.id).slice("channel.".length) }));
-    } catch (error) {
-      setStatus(error.message, "bad");
-    }
+  $("btn-premiere").onclick = () => run(async () => {
+    const tree = await request("/v1/ui/tree");
+    const node = (tree.nodes || []).find((item) => String(item.id || "").indexOf("channel.") === 0);
+    if (!node) throw new Error("当前界面没有频道节点");
+    await action("play", { channelId: String(node.id).slice("channel.".length) });
+  });
+  $("btn-scope").onclick = () => run(() => action("setChannelScope", {
+    all: !(state.snapshot && state.snapshot.showingAllChannels),
+  }));
+
+  $("scope-toggle").onclick = () => run(() => action("setChannelScope", {
+    all: !(state.snapshot && state.snapshot.showingAllChannels),
+  }));
+  $("sources-probe").onclick = () => run(() => action("probeSources"));
+  $("sources-reset").onclick = () => {
+    if (!window.confirm("恢复默认 4 个内置源？自定义源将从列表移除。")) return;
+    run(() => action("resetSource"));
+  };
+  $("source-add").onclick = () => run(() => {
+    const url = $("source-url").value.trim();
+    const name = $("source-name").value.trim();
+    if (!url) throw new Error("请填写频道源地址");
+    const args = name ? { url: url, name: name } : { url: url };
+    return action("addSource", args).then(() => {
+      $("source-url").value = "";
+      $("source-name").value = "";
+    });
+  });
+
+  $("tvbox-save").onclick = () => run(() => {
+    const url = $("tvbox-url").value.trim();
+    if (!url) throw new Error("请填写 TVBox config.json 地址");
+    return action("setPluginConfig", { id: "com.mytv.tvbox", config: url }).then(() => {
+      $("tvbox-url").value = "";
+    });
+  });
+  $("tvbox-clear").onclick = () => {
+    if (!window.confirm("确认清空 TVBox 配置？")) return;
+    run(() => action("setPluginConfig", { id: "com.mytv.tvbox", config: "" }));
   };
 
-  $("source-save").onclick = () => {
-    const urls = $("source-input").value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-    if (!urls.length) {
-      setStatus("请先填写至少一个源地址", "bad");
-      return;
-    }
-    run(() => action("setSources", { urls: urls }));
+  $("epg-save").onclick = () => run(() => {
+    const url = $("epg-url").value.trim();
+    if (!url) throw new Error("请填写 XMLTV 地址");
+    return action("setEpg", { url: url }).then((res) => {
+      $("epg-url").value = "";
+      setStatus("EPG 已刷新：" + (res.programmes || 0) + " 条节目", "ok");
+    });
+  });
+  $("epg-clear").onclick = () => {
+    if (!window.confirm("确认清除节目单源与缓存？")) return;
+    run(() => action("resetEpg"));
   };
-  $("source-reset").onclick = () => run(() => action("resetSource"));
 
   $("market-load").onclick = async () => {
     const url = $("market-url").value.trim();
@@ -426,24 +679,36 @@
       const data = await action("marketIndex", { url: url });
       (data.plugins || []).forEach((plugin) => {
         const li = document.createElement("li");
-        const text = document.createElement("span");
-        text.textContent = plugin.id + "  v" + plugin.version + "  " + (plugin.size || 0) + " B  ";
-        const install = document.createElement("button");
-        install.textContent = "安装 / 升级";
-        install.onclick = () => run(() => action("marketInstall", { indexUrl: url, id: plugin.id }));
-        li.append(text, install);
+        li.appendChild(el("span", plugin.id + "  v" + plugin.version + "  " + (plugin.size || 0) + " B  "));
+        li.appendChild(button("安装 / 升级", "primary", () =>
+          action("marketInstall", { indexUrl: url, id: plugin.id })));
         list.appendChild(li);
       });
-      if (!list.children.length) list.textContent = "索引为空";
+      if (!list.children.length) list.appendChild(el("li", "索引为空", "muted"));
       setStatus("索引验签通过", "ok");
     } catch (error) {
       setStatus(error.message, "bad");
     }
   };
 
+  $("bridge-refresh").onclick = () => refreshAll();
+  $("copy-token").onclick = () => copySecret("br-token", "Token");
+  $("copy-code").onclick = () => copySecret("br-code", "配对码");
+
+  async function copySecret(id, label) {
+    const text = $(id).textContent || "";
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus("已复制" + label, "ok");
+    } catch (error) {
+      setStatus("复制失败，请手动选择文本", "bad");
+    }
+  }
+
   $("diag-download").onclick = async () => {
     try {
-      const res = await fetch("/v1/diagnostics/bundle", { headers: { Authorization: "Bearer " + token } });
+      const res = await fetch("/v1/diagnostics/bundle", { headers: { Authorization: "Bearer " + state.token } });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const blob = await res.blob();
       const a = document.createElement("a");
@@ -458,28 +723,32 @@
 
   $("events-refresh").onclick = async () => {
     try {
-      const events = await request("/v1/events?sinceSeq=0&limit=20");
+      const events = await request("/v1/events?sinceSeq=0&limit=50");
       $("events").textContent = JSON.stringify(events, null, 2);
     } catch (error) {
       $("events").textContent = error.message;
     }
   };
 
-  document.querySelectorAll(".tabs button").forEach((button) => {
-    button.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach((tabButton) => {
+    tabButton.onclick = () => {
       document.querySelectorAll(".tabs button").forEach((item) => item.classList.remove("active"));
       document.querySelectorAll(".tab").forEach((item) => item.classList.remove("active"));
-      button.classList.add("active");
-      $("tab-" + button.dataset.tab).classList.add("active");
-      if (button.dataset.tab === "overview") loadChannels();
+      tabButton.classList.add("active");
+      $("tab-" + tabButton.dataset.tab).classList.add("active");
+      if (tabButton.dataset.tab === "overview") loadChannels();
     };
   });
 
-  $("token").value = token;
-  refresh().then(() => {
-    if (token) loadChannels();
-    timer = setInterval(refresh, 4000);
-  });
+  $("token").value = state.token;
+  if (state.token) {
+    refreshAll();
+  }
+  state.timer = setInterval(() => {
+    if (state.token && document.visibilityState === "visible") {
+      refreshAll();
+    }
+  }, 5000);
 })();
 </script>
 </body>

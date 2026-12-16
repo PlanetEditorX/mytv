@@ -59,7 +59,9 @@ class ChannelScope(
 
     companion object {
         private const val KEY_SHOW_ALL = "showAllChannels"
-        private val DEFAULT_GROUPS = setOf("央视频道", "卫视频道")
+
+        // 内置快照分组为「央视频道/卫视频道」，多源聚合后重建成「央视/卫视」，两套命名都要认。
+        private val DEFAULT_GROUPS = setOf("央视频道", "卫视频道", "央视", "卫视")
         private const val DEBUG_GROUP = "调试"
     }
 }

@@ -2,6 +2,7 @@ package com.mytv.tv.bridge
 
 import com.mytv.core.model.Channel
 import com.mytv.tv.source.SourceEntry
+import com.mytv.tv.source.SourceMutationResult
 import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.source.ToggleResult
 import com.mytv.tv.source.redactSourceUrl
@@ -29,6 +30,9 @@ class SourceCommands(
             "probeSources" -> probeSources(startedAt)
             "setSourceEnabled" -> setSourceEnabled(args, startedAt)
             "moveSource" -> moveSource(args, startedAt)
+            "addSource" -> addSource(args, startedAt)
+            "updateSource" -> updateSource(args, startedAt)
+            "removeSource" -> removeSource(args, startedAt)
             else -> null
         }
 
@@ -105,6 +109,64 @@ class SourceCommands(
         }
         return reloadAfterChange(startedAt)
     }
+
+    /** 追加频道源：{"url":"http://...","name":"可选"}；成功后按新配置重新加载频道。 */
+    fun addSource(
+        args: JsonObject?,
+        startedAt: Long,
+    ): BridgeResponse {
+        val url = args.strArg("url")?.trim()
+        if (url.isNullOrEmpty()) {
+            return fail(startedAt, "E_BAD_REQUEST", "missing args.url")
+        }
+        val name = args.strArg("name")
+        return when (sourceRepository.registry.add(url, name)) {
+            SourceMutationResult.OK -> reloadAfterChange(startedAt)
+            SourceMutationResult.DUPLICATE -> fail(startedAt, "E_BAD_REQUEST", "source already exists")
+            SourceMutationResult.INVALID_URL ->
+                fail(startedAt, "E_BAD_REQUEST", "url must start with http:// or https://")
+            else -> fail(startedAt, "E_INTERNAL", "cannot add source")
+        }
+    }
+
+    /** 修改源地址或名称：{"index":1,"url":"可选","name":"可选"}；改地址后按新配置重新加载。 */
+    fun updateSource(
+        args: JsonObject?,
+        startedAt: Long,
+    ): BridgeResponse {
+        val index = args.intArg("index")
+        val url = args.strArg("url")
+        val name = args.strArg("name")
+        if (index == null || (url == null && name == null)) {
+            return fail(startedAt, "E_BAD_REQUEST", "need int args.index and args.url or args.name")
+        }
+        return mutationResponse(startedAt, sourceRepository.registry.update(index, url, name))
+    }
+
+    /** 删除源：{"index":1}；至少保留一个源。 */
+    fun removeSource(
+        args: JsonObject?,
+        startedAt: Long,
+    ): BridgeResponse {
+        val index = args.intArg("index")
+        if (index == null) {
+            return fail(startedAt, "E_BAD_REQUEST", "missing int args.index")
+        }
+        return mutationResponse(startedAt, sourceRepository.registry.remove(index))
+    }
+
+    private fun mutationResponse(
+        startedAt: Long,
+        result: SourceMutationResult,
+    ): BridgeResponse =
+        when (result) {
+            SourceMutationResult.OK -> reloadAfterChange(startedAt)
+            SourceMutationResult.NOT_FOUND -> fail(startedAt, "E_BAD_REQUEST", "source index out of range")
+            SourceMutationResult.LAST_SOURCE -> fail(startedAt, "E_BAD_REQUEST", "keep at least one source")
+            SourceMutationResult.DUPLICATE -> fail(startedAt, "E_BAD_REQUEST", "source already exists")
+            SourceMutationResult.INVALID_URL ->
+                fail(startedAt, "E_BAD_REQUEST", "url must start with http:// or https://")
+        }
 
     /** 抓取并聚合多个源；成功后持久化并回调上屏。单个源失败由 repository 兜底。 */
     fun apply(urls: List<String>) {
