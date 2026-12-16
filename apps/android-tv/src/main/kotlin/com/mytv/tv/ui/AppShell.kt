@@ -20,6 +20,7 @@ import com.mytv.feature.live.LiveUiState
 import com.mytv.platform.player.ExoLivePlayer
 import com.mytv.tv.bridge.BridgeController
 import com.mytv.tv.live.LiveController
+import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.ui.pages.LivePage
 import com.mytv.tv.ui.pages.PluginsPage
 import com.mytv.tv.ui.pages.SettingsPage
@@ -35,8 +36,10 @@ fun AppShell(
     vodController: VodController,
     player: ExoLivePlayer,
     bridge: BridgeController,
-    sourceDescription: String,
+    sourceRepository: SourceRepository,
     onToggleChannelScope: () -> Unit,
+    onSourcesChanged: () -> Unit,
+    onProbeSources: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var section by remember { mutableStateOf(NavSection.LIVE) }
@@ -76,7 +79,13 @@ fun AppShell(
                     )
                 NavSection.VOD -> VodPage(controller = vodController, player = player)
                 NavSection.PLUGINS -> PluginsPage()
-                NavSection.SETTINGS -> SettingsPage(bridge = bridge, sourceDescription = sourceDescription)
+                NavSection.SETTINGS ->
+                    SettingsPage(
+                        bridge = bridge,
+                        sourceRepository = sourceRepository,
+                        onSourcesChanged = onSourcesChanged,
+                        onProbeSources = onProbeSources,
+                    )
             }
         }
     }

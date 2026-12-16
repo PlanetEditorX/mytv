@@ -42,6 +42,7 @@ import androidx.tv.material3.Text
 import com.mytv.core.plugins.InstalledPlugin
 import com.mytv.tv.bridge.BridgeController
 import com.mytv.tv.plugin.PluginHost
+import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.ui.uiNode
 import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvFocus
@@ -234,7 +235,7 @@ private fun PluginRow(
 }
 
 @Composable
-private fun PluginChip(
+internal fun PluginChip(
     label: String,
     nodeId: String,
     danger: Boolean = false,
@@ -272,7 +273,9 @@ private const val UNINSTALL_CONFIRM_MS = 4_000L
 @Composable
 fun SettingsPage(
     bridge: BridgeController,
-    sourceDescription: String,
+    sourceRepository: SourceRepository,
+    onSourcesChanged: () -> Unit,
+    onProbeSources: () -> Unit,
 ) {
     val rootModifier =
         Modifier
@@ -283,6 +286,8 @@ fun SettingsPage(
     var configText by remember { mutableStateOf(PluginHost.pluginConfig(TVBOX_ID) ?: "") }
     var showUrlKeyboard by remember { mutableStateOf(false) }
     var configStatus by remember { mutableStateOf("") }
+    val sourceRevision = sourceRepository.revision
+    val sourceDescription = remember(sourceRevision) { sourceRepository.describeSource() }
 
     Column(
         modifier = rootModifier.verticalScroll(rememberScrollState()),
@@ -332,6 +337,11 @@ fun SettingsPage(
             text = "AI 换源：POST /v1/actions {\"action\":\"setSource\",\"args\":{\"url\":\"<M3U/TXT 地址>\"}}",
             style = MaterialTheme.typography.labelSmall,
             color = MyTvColors.onSurfaceMuted,
+        )
+        SourceSection(
+            repository = sourceRepository,
+            onSourcesChanged = onSourcesChanged,
+            onProbeSources = onProbeSources,
         )
         val revision = PluginHost.revision
         val configured = remember(revision) { PluginHost.configuredPlugins() }

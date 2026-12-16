@@ -44,6 +44,29 @@
 - AI Bridge：`POST /v1/actions {"action":"setChannelScope","args":{"all":true|false}}`；`/v1/state` 增加 `showingAllChannels`、`totalChannelCount`（`channelCount` 仍为当前可见数量）。
 - 真机（192.168.1.11）：默认 `channelCount=48 / totalChannelCount=667 / showingAllChannels=false`；点按钮后 `channelCount=667`，正在播的 CCTV13 保持 `STABLE 1920x1080`、position 3670→9690 连续递增；`setChannelScope all=false` 回到 48；重启后保持上次选择。
 
+## 设置页频道源管理（2026-12-16）
+
+- 源注册表 `SourceRegistry` 持久化源列表（`mytv_source/sourceRegistry` + `sourceRegistryCustom`）：默认 4 个内置在线源，可启停、调序、记录探活结果；旧 `sourceUrl`/`sourceUrls` 首次读取自动迁移。
+- 设置页「频道源管理（启用 N / 4）」逐源展示：名称、已启用/已停用、脱敏 URL、探活结果（`可达 · N 频道 · HH:mm:ss` / `不可达` / `未探测`）；统计口径为清单 `#EXTINF` 行数。
+- 语义节点：`settings.source.section`、`settings.source.$index`、`settings.source.$index.probe`、`settings.source.$index.toggle`、`settings.source.$index.up` / `.down`、`settings.source.probe`（探测全部源）。
+- 启停/排序立即持久化，并在后台按新配置重新拉取聚合（`loadConfigured()` → `controller.reset()` + `session.load`）；至少保留一个启用源，仅剩一个时按钮显示「仅剩此源」且不生效。
+- 启动加载改为 `loadConfigured()`：按注册表启用项与顺序加载，全内置源仍走原镜像/缓存/资产兜底链路；全失败回退 `default-sources.json` 与内置在线源。`setSource`/`setSources` 仍切自定义覆盖，`resetSource` 回到默认 4 内置源。
+- 探活结果会在启动加载、`setSource` 后播放加载、`probeSources` 时自动刷新；刚 `setSource` 的自定义源首次显示「未探测」，之后自动或手动探测。
+
+| 场景 | 实测结果（192.168.1.11） |
+|---|---|
+| 重启后默认源 | `channelCount=48 / totalChannelCount=667`，4 个内置源全部 `enabled=true`、`probeOk=true`（552 / 23 / 41 / 76 频道） |
+| 设置页 UI | 节点存在且可见：`频道源管理（启用 4 / 4）`、`探活：可达 · 552 频道 · 14:00:02`、`停用`/`上移`/`下移`、`探测全部源` |
+| UI 停用第 1 源（点击） | `启用 3 / 4`、按钮变「启用」；`state.channelCount` 48→3、`totalChannelCount` 142，`sources` 变为剩余 3 个脱敏 URL；恢复启用后回到 48 与内置标签 |
+| 桥接 `moveSource` | `index=3 up` → `合集精选/精选/网络分享/海外`（269ms）；`index=2 down` 还原（252ms）；`index=0 up` / 非法方向 / 越界 index 返回 `E_BAD_REQUEST` |
+| 桥接 `setSourceEnabled` | 逐个停用 1/2/3 成功；对仅剩的源再停用返回 `E_BAD_REQUEST "keep at least one source enabled"`；全部恢复后 `channelCount=48`、`sources` 回到内置标签 |
+| `probeSources` | 4 源全部 `probeOk=true`、552/23/41/76；桥接调用耗时 169ms；UI 遥控焦点到 `探测全部源` 按确定 → logcat `MYTV_SOURCE: probe 合集精选: ok=true channels=552` 等，列表探活时间刷新 |
+| 遥控焦点 | 设置页内 `DPAD_RIGHT` → `settings.source.0.toggle`，向下依次 `settings.source.1/2/3.toggle`、`settings.source.probe`（自动滚动），按确定触发 |
+| 持久化 | 停用第 4 源后强杀重启：仍 `enabled=false`，`totalChannelCount=610`，`sources` 为 3 个启用 URL；恢复后回到默认 |
+| 自定义源与回归 | `setSource` 临时 mock 源（2 频道）→ `listSources` 显示自定义条目「未探测」；`probeSources` 后 `probeOk=true, channels=2`；`resetSource` 604ms 回到 48 频道默认源；直播页 CCTV13 `STABLE 1920x1080`；AI 冒烟 10/10 |
+
+注意：设置页为竖向滚动列表，滚动视口外的源节点 `bounds` 为 0（`tap` 无效），需先用遥控方向键滚动到可见再操作。
+
 ## 启动预检
 
 启动加载后后台探测前 24 个频道（每频道最多 2 条线路，2.5s 超时，6 并发）：
@@ -116,4 +139,4 @@
 
 ## 覆盖源
 
-设置页 / AI `setSource`、`setSources` 仍可覆盖内置源；`resetSource` 立刻回到在线内置源（`loadRemoteBuiltIn`，拉取失败走缓存/assets 快照），实测无需重启即可恢复 48 频道。
+设置页 / AI `setSource`、`setSources` 仍可覆盖内置源；`resetSource` 立刻回到默认 4 个内置在线源（`loadRemoteBuiltIn` 镜像/缓存/资产兜底），实测无需重启即可恢复 48 频道。设置页还可对 4 个内置源单独启停、调序与探活（见「设置页频道源管理」）。

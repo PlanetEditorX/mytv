@@ -2,6 +2,9 @@ package com.mytv.tv.source
 
 import android.content.Context
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.mytv.core.model.Channel
 import com.mytv.core.playlist.AggregateChannelProcessor
 import com.mytv.core.playlist.ChannelAliasCatalog
@@ -25,65 +28,76 @@ class SourceRepository(
 
     private val alias: Map<String, List<String>> by lazy { loadAlias() }
 
+    /** 变更计数：源启停/排序/探活后自增，供设置页刷新。 */
+    var revision: Int by mutableStateOf(0)
+        private set
+
     /** 频道展示范围（默认仅央视/卫视，可切换全部频道）。 */
     val scope = ChannelScope(prefs)
 
-    fun savedSourceUrl(): String? = prefs.getString(KEY_URL, null)?.takeIf { it.isNotBlank() }
+    /** 频道源注册表：内置 4 源 + 自定义源，启停/顺序/探活结果持久化。 */
+    val registry = SourceRegistry(prefs) { revision += 1 }
 
-    /** 已保存的远程源列表；旧版本只有单个 `sourceUrl` 时自动升级成单元素列表 */
-    fun savedSourceUrls(): List<String> {
-        val stored = prefs.getString(KEY_URLS, null)
-        if (stored != null) {
-            return stored.split('\n').map { it.trim() }.filter { it.isNotBlank() }
-        }
-        return savedSourceUrl()?.let { listOf(it) } ?: emptyList()
-    }
-
-    fun rememberSource(url: String?) {
-        rememberSources(url?.let { listOf(it) } ?: emptyList())
-    }
+    /** 用户自定义源列表（未自定义或默认内置源时为空）。 */
+    fun savedSourceUrls(): List<String> = if (registry.isCustom()) registry.enabledUrls() else emptyList()
 
     fun rememberSources(urls: List<String>) {
-        prefs.edit().apply {
-            putString(KEY_URLS, urls.joinToString("\n"))
-            if (urls.size == 1) {
-                putString(KEY_URL, urls.first())
-            } else {
-                remove(KEY_URL)
-            }
-        }.apply()
+        if (urls.isEmpty()) {
+            registry.resetToBuiltIn()
+        } else {
+            registry.replaceWithCustom(urls)
+        }
     }
 
     /**
-     * 启动加载顺序：用户保存的源 → 默认主源 → 默认备用源 → 内置应急源。
+     * 启动加载顺序：注册表启用的源 → 默认主源 → 默认备用源 → 内置应急源。
      * 每一组失败只告警并继续下一组，保证冷启动总有一路可用。
      */
     fun loadStartup(): List<Channel> {
+        val configured =
+            runCatching { loadConfigured() }
+                .onFailure { Log.w(TAG, "configured sources failed: ${it.message}") }
+                .getOrNull()
+        return configured?.takeIf { it.isNotEmpty() } ?: loadFallback()
+    }
+
+    /** 注册表全部失败时的兜底：assets/default-sources.json 的 main/backup，最后内置在线源。 */
+    private fun loadFallback(): List<Channel> {
         val groups = defaultGroups()
-        val candidates =
-            listOf(savedSourceUrls(), groups.main, groups.backup)
+        val fallback =
+            listOf(groups.main, groups.backup)
                 .filter { it.isNotEmpty() }
-        for (urls in candidates) {
-            val channels =
-                runCatching { loadChannels(urls) }
-                    .onFailure { Log.w(TAG, "source group failed (${urls.size}): ${it.message}") }
-                    .getOrNull()
-            if (!channels.isNullOrEmpty()) {
-                return channels
-            }
-        }
-        return loadRemoteBuiltIn()
+                .firstNotNullOfOrNull { urls ->
+                    runCatching { loadChannels(urls) }
+                        .onFailure { Log.w(TAG, "source group failed (${urls.size}): ${it.message}") }
+                        .getOrNull()
+                        ?.takeIf { it.isNotEmpty() }
+                }
+        return fallback ?: loadRemoteBuiltIn()
     }
 
     /** 当前实际生效的源列表（用于状态/管理页展示）；空表示内置应急源。 */
     fun displaySources(): List<String> {
         val saved = savedSourceUrls()
-        if (saved.isNotEmpty()) {
-            return saved
+        return when {
+            saved.isNotEmpty() -> saved
+            !registry.isDefaultBuiltIn() -> registry.enabledUrls()
+            else -> defaultGroups().let { it.main + it.backup }
         }
-        val groups = defaultGroups()
-        return groups.main + groups.backup
     }
+
+    /** 按注册表当前启用项与顺序加载频道；全是内置源时走镜像/缓存链路。 */
+    fun loadConfigured(): List<Channel> {
+        val enabled = registry.snapshot().filter { it.enabled }
+        check(enabled.isNotEmpty()) { "no enabled source" }
+        if (enabled.any { !it.builtin }) {
+            return loadChannels(enabled.map { it.url })
+        }
+        return loadRemoteBuiltIn(enabled)
+    }
+
+    /** 主动探测全部源并写回探活结果（设置页“探测全部源”与 AI probeSources）。 */
+    fun probeSources(): List<SourceEntry> = sourceProbe.probeAll(registry)
 
     fun loadBuiltIn(): List<Channel> {
         val bodies =
@@ -104,32 +118,20 @@ class SourceRepository(
     }
 
     /**
-     * 在线内置源：启动时拉取 akiralereal/iptv 的 IPTV.m3u / 海外 / 网络分享，
-     * 逐源走 GitHub 镜像回退，成功写缓存；全部失败用上次缓存，再失败用 assets 快照。
+     * 按给定内置源（默认全部 4 个）并行拉取：逐源走 GitHub 镜像回退，成功写缓存；
+     * 全部失败用上次缓存，再失败用 assets 快照。探活结果写回注册表。
      */
-    fun loadRemoteBuiltIn(): List<Channel> {
-        val pool = Executors.newFixedThreadPool(REMOTE_SOURCES.size)
-        val bodies =
-            try {
-                val futures =
-                    REMOTE_SOURCES.map { source ->
-                        pool.submit<String?> { fetchRemotePlaylist(source) }
-                    }
-                futures.mapNotNull { future ->
-                    runCatching { future.get(REMOTE_TOTAL_TIMEOUT_SEC, TimeUnit.SECONDS) }.getOrNull()
-                }
-            } finally {
-                pool.shutdownNow()
-            }
+    fun loadRemoteBuiltIn(entries: List<SourceEntry> = BuiltinSources.all): List<Channel> {
+        val fetched = fetchEntries(entries)
         val demo =
             runCatching { context.assets.open("demo.m3u").bufferedReader().use { it.readText() } }.getOrNull()
         val parsed =
-            if (bodies.isEmpty()) {
+            if (fetched.isEmpty()) {
                 emptyList()
             } else {
                 PlaylistParser.parse(
                     "#EXTM3U\n" +
-                        bodies.joinToString("\n") { body ->
+                        fetched.joinToString("\n") { body ->
                             body.lineSequence()
                                 .filterNot { it.trim().equals("#EXTM3U", ignoreCase = true) }
                                 .joinToString("\n")
@@ -149,7 +151,46 @@ class SourceRepository(
         return scope.remember(channels)
     }
 
+    /** 并行拉取内置源（带镜像/缓存）并记录每个源的探活结果，返回成功拿到的清单正文。 */
+    private fun fetchEntries(entries: List<SourceEntry>): List<String> {
+        if (entries.isEmpty()) {
+            return emptyList()
+        }
+        val pool = Executors.newFixedThreadPool(entries.size)
+        return try {
+            val futures =
+                entries.map { entry ->
+                    pool.submit<Pair<SourceEntry, String?>> { entry to fetchRemotePlaylist(entry) }
+                }
+            val fetched =
+                futures.mapNotNull { future ->
+                    runCatching { future.get(REMOTE_TOTAL_TIMEOUT_SEC, TimeUnit.SECONDS) }.getOrNull()
+                }
+            val now = System.currentTimeMillis()
+            fetched.forEach { (entry, body) ->
+                val text = body.orEmpty()
+                val ok = text.contains("#EXTINF")
+                val count =
+                    if (ok) {
+                        text.lineSequence().count { it.trim().startsWith("#EXTINF", ignoreCase = true) }
+                    } else {
+                        0
+                    }
+                registry.recordProbe(entry.url, ok, count, now)
+            }
+            fetched.mapNotNull { (_, body) -> body?.takeIf { it.isNotBlank() } }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
     private val probe = ChannelProbe(prefs) { url, timeout -> fetchText(url, timeout) }
+
+    private val sourceProbe =
+        SourceProbe(
+            fetchBuiltin = { entry -> fetchRemotePlaylist(entry) },
+            fetchCustom = { url -> runCatching { fetchText(url) }.getOrNull() },
+        )
 
     fun probeAndReorder(channels: List<Channel>): List<Channel> = probe.probeAndReorder(channels)
 
@@ -159,7 +200,7 @@ class SourceRepository(
         return raw * MILLIS_PER_SECOND < System.currentTimeMillis()
     }
 
-    private fun fetchRemotePlaylist(source: RemoteSource): String? {
+    private fun fetchRemotePlaylist(source: SourceEntry): String? {
         var fetched: String? = null
         for (candidate in mirrorCandidates(source.url)) {
             if (fetched != null) {
@@ -227,21 +268,16 @@ class SourceRepository(
         val urls = displaySources()
         return when {
             urls.isEmpty() -> BUILT_IN_LABEL
-            savedSourceUrls().isEmpty() -> "默认源（${urls.size} 个）"
-            urls.size == 1 -> urls.first()
-            else -> "${urls.size} 个源聚合"
+            savedSourceUrls().isNotEmpty() && urls.size == 1 -> urls.first()
+            savedSourceUrls().isNotEmpty() -> "${urls.size} 个源聚合"
+            registry.isDefaultBuiltIn() -> "默认源（${urls.size} 个）"
+            else -> "内置直播源（启用 ${urls.size}/${registry.snapshot().size}）"
         }
     }
 
     private data class DefaultGroups(
         val main: List<String>,
         val backup: List<String>,
-    )
-
-    private data class RemoteSource(
-        val name: String,
-        val url: String,
-        val fallbackAsset: String?,
     )
 
     /** 读取 assets/default-sources.json 的主/备源；缺文件或格式错误时视为空。 */
@@ -272,12 +308,16 @@ class SourceRepository(
     private fun fetchSource(
         url: String,
         index: Int,
-    ): AggregateChannelProcessor.SourceChannels? =
-        runCatching { fetchAndParse(url) }
-            .onFailure { Log.w(TAG, "source #${index + 1} failed: ${it.message}") }
-            .getOrNull()
+    ): AggregateChannelProcessor.SourceChannels? {
+        val parsed =
+            runCatching { fetchAndParse(url) }
+                .onFailure { Log.w(TAG, "source #${index + 1} failed: ${it.message}") }
+                .getOrNull()
+        registry.recordProbe(url, !parsed.isNullOrEmpty(), parsed?.size ?: 0, System.currentTimeMillis())
+        return parsed
             ?.takeIf { it.isNotEmpty() }
-            ?.let { AggregateChannelProcessor.SourceChannels(sourceLabel(url, index), it) }
+            ?.let { channels -> AggregateChannelProcessor.SourceChannels(sourceLabel(url, index), channels) }
+    }
 
     private fun sourceLabel(
         url: String,
@@ -314,29 +354,6 @@ class SourceRepository(
     companion object {
         private const val TAG = "MYTV_SOURCE"
         private val SNAPSHOT_ASSETS = listOf("builtin-iptv.m3u", "builtin-overseas.m3u")
-        private val REMOTE_SOURCES =
-            listOf(
-                RemoteSource(
-                    name = "合集精选",
-                    url = "https://raw.githubusercontent.com/zilong7728/Collect-IPTV/refs/heads/main/best_sorted.m3u8",
-                    fallbackAsset = null,
-                ),
-                RemoteSource(
-                    name = "精选",
-                    url = "https://raw.githubusercontent.com/akiralereal/iptv/refs/heads/main/IPTV.m3u",
-                    fallbackAsset = "builtin-iptv.m3u",
-                ),
-                RemoteSource(
-                    name = "海外",
-                    url = "https://raw.githubusercontent.com/akiralereal/iptv/refs/heads/main/IPTV-overseas.m3u",
-                    fallbackAsset = "builtin-overseas.m3u",
-                ),
-                RemoteSource(
-                    name = "网络分享",
-                    url = "https://raw.githubusercontent.com/akiralereal/iptv/main/from-the-web/from-the-web.m3u",
-                    fallbackAsset = null,
-                ),
-            )
         private const val ALIAS_ASSET = "channel_name_alias.json"
         private const val DEFAULTS_ASSET = "default-sources.json"
         private const val REMOTE_TIMEOUT_MS = 4_000
@@ -349,8 +366,6 @@ class SourceRepository(
         private val EXPIRE_PARAM = Regex("[?&]expire=(\\d+)")
         private const val MILLIS_PER_SECOND = 1_000L
         const val BUILT_IN_LABEL: String = "内置直播源（央视/卫视 + 调试）"
-        private const val KEY_URL = "sourceUrl"
-        private const val KEY_URLS = "sourceUrls"
         private const val TIMEOUT_MS = 8_000
         private const val HTTP_OK_MIN = 200
         private const val HTTP_OK_MAX = 299

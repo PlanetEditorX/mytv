@@ -103,6 +103,22 @@ curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <t
 # 返回 showingAllChannels / channelCount（可见）/ totalChannelCount（完整列表，真机 667）
 # /v1/state 同步暴露 showingAllChannels、totalChannelCount；直播页按钮节点 live.channelScope 等效
 
+# 4.1.2) 频道源管理：列表 / 启停 / 调序 / 探活（设置页同一套注册表）
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' -d '{"action":"listSources"}'
+# => entries:[{index,name,url(脱敏),builtin,enabled,probeOk,probeChannels,probeAtMs}]
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' \
+  -d '{"action":"setSourceEnabled","args":{"index":3,"enabled":false}}'
+# 成功即按新配置重新加载，返回 channelCount + entries；仅剩一个启用源时返回 E_BAD_REQUEST
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' \
+  -d '{"action":"moveSource","args":{"index":0,"direction":"down"}}'
+# direction=up|down；越界或非法方向返回 E_BAD_REQUEST
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' -d '{"action":"probeSources"}'
+# 并行探测全部源（内置走镜像/缓存，自定义直连），返回带 probeOk/probeChannels/probeAtMs 的 entries
+
 # 4.2) 影视：跨插件搜索 / 指定插件与线路播放（state.vod 可见 pluginId/itemId/line）
 curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
   -H 'content-type: application/json' -d '{"action":"vodSearch","args":{"keyword":"matrix","page":1}}'

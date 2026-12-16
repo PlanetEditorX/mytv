@@ -72,8 +72,10 @@ class MainActivity : ComponentActivity() {
                     vodController = vodController,
                     player = player,
                     bridge = bridge,
-                    sourceDescription = sourceRepository.describeSource(),
+                    sourceRepository = sourceRepository,
                     onToggleChannelScope = ::toggleChannelScope,
+                    onSourcesChanged = ::reloadSourcesAsync,
+                    onProbeSources = ::probeSourcesAsync,
                     modifier = Modifier.fillMaxSize().background(MyTvColors.background),
                 )
             }
@@ -115,6 +117,35 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    /** 设置页启停/排序频道源后重新拉取并聚合；失败保留当前频道列表。 */
+    private fun reloadSourcesAsync() {
+        thread(name = "source-reload") {
+            val channels =
+                runCatching { sourceRepository.loadConfigured() }
+                    .onFailure { Log.w(EVENT_TAG, "source reload failed: ${it.message}") }
+                    .getOrNull()
+            if (channels.isNullOrEmpty()) {
+                return@thread
+            }
+            runOnUiThread {
+                controller.reset()
+                session.load(
+                    channels,
+                    sourceRepository.scope.isShowingAll(),
+                    sourceRepository.scope.allChannelCount,
+                )
+            }
+        }
+    }
+
+    /** 设置页“探测全部源”：后台并行拉取并写回探活结果，UI 由 revision 自动刷新。 */
+    private fun probeSourcesAsync() {
+        thread(name = "source-probe") {
+            runCatching { sourceRepository.probeSources() }
+                .onFailure { Log.w(EVENT_TAG, "probe sources failed: ${it.message}") }
         }
     }
 

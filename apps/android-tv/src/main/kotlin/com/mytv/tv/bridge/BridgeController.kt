@@ -194,7 +194,6 @@ class BridgeController(
             "setSource" -> doSetSource(args, startedAt)
             "setSources" -> doSetSources(args, startedAt)
             "resetSource" -> doResetSource(startedAt)
-            "setChannelScope" -> sourceCommands.setScope(args.arg("all"), startedAt)
             "installPlugin" -> doInstallPlugin(args, startedAt)
             "marketIndex" -> marketActions.index(args, startedAt)
             "marketInstall" -> marketActions.install(args, startedAt)
@@ -225,7 +224,9 @@ class BridgeController(
                 actionOk(startedAt, true)
             }
             "screenshot" -> actionError(startedAt, "E_ACTION_UNSUPPORTED", "screenshot disabled")
-            else -> actionError(startedAt, "E_ACTION_UNSUPPORTED", "not implemented: $action")
+            else ->
+                sourceCommands.handle(action, args, startedAt)
+                    ?: actionError(startedAt, "E_ACTION_UNSUPPORTED", "not implemented: $action")
         }
     }
 
@@ -237,7 +238,7 @@ class BridgeController(
         if (name == null) {
             return actionError(startedAt, "E_BAD_REQUEST", "missing args.key")
         }
-        val keyCode = keyCodeOf(name)
+        val keyCode = keyCodeByName(name)
         if (keyCode == null) {
             return actionError(startedAt, "E_ACTION_UNSUPPORTED", "unknown key $name")
         }
@@ -536,20 +537,6 @@ class BridgeController(
         mainHandler.post(block)
     }
 
-    private fun keyCodeOf(name: String): Int? =
-        when (name) {
-            "DPAD_UP" -> KeyEvent.KEYCODE_DPAD_UP
-            "DPAD_DOWN" -> KeyEvent.KEYCODE_DPAD_DOWN
-            "DPAD_LEFT" -> KeyEvent.KEYCODE_DPAD_LEFT
-            "DPAD_RIGHT" -> KeyEvent.KEYCODE_DPAD_RIGHT
-            "DPAD_CENTER" -> KeyEvent.KEYCODE_DPAD_CENTER
-            "BACK" -> KeyEvent.KEYCODE_BACK
-            "HOME" -> KeyEvent.KEYCODE_HOME
-            "MENU" -> KeyEvent.KEYCODE_MENU
-            "MEDIA_PLAY_PAUSE" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-            else -> null
-        }
-
     private fun stateJson(): String {
         val state = session.state
         val (revision, nodes) = UiRegistry.snapshot()
@@ -691,7 +678,8 @@ class BridgeController(
         private const val KEY_TOKEN = "token"
         private const val CHANNEL_PREFIX = "channel."
         private const val ADMIN_ASSET = "admin.html"
-        private val WRITE_ACTIONS = setOf("setConfig", "setPluginConfig", "installPlugin")
+        private val WRITE_ACTIONS =
+            setOf("setConfig", "setPluginConfig", "installPlugin", "setSourceEnabled", "moveSource")
     }
 }
 
