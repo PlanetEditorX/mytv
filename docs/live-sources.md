@@ -86,6 +86,21 @@
 | 遥控焦点 / 遮挡 | `tap channel.cctv13` 起播；探测期 UI 树有 `overlay.root/channel/line/phase`，`STABLE` 后清空；`DPAD_RIGHT` 后 focused=`channel.cctv3` |
 | AI 冒烟 | `node tools/ai-smoke/run.mjs --channel cctv13` 10/10 通过（含 pause→看门狗停滞→自愈 STABLE） |
 
+### 2026-12-16 第二轮（HTTP 数据源 / 限流调度 / 在线源恢复 / state 补字段）
+
+- `ExoLivePlayer` 的 `DefaultMediaSourceFactory` 改为挂 `DefaultDataSource.Factory(DefaultHttpDataSource.Factory)`：UA `okhttp`、连接/读取超时 15s、`setAllowCrossProtocolRedirects(true)`、`setKeepPostFor302Redirects(true)`（对齐旧 `Media3VideoPlayer.getDataSourceFactory`）。
+- `LiveController.allowPlay()` 触顶后不再静默停播：停画面并延迟到窗口结束再 `session.retry()`，发 `live.rate_limit`。
+- `resetSource` 改为 `SourceRepository.loadRemoteBuiltIn()`：回到在线内置源（失败自动缓存/assets），不再只加载 3 频道离线快照。
+- `/v1/state.live` 新增 `lineId`（真实当前线路，如 `cctv13#0`）与 `autoHops`（本轮自动跳台次数）；schema 同步放宽 `lineId` 可空、新增可选 `autoHops`。
+
+| 场景 | 实测结果 |
+|---|---|
+| 重启后 `state.live.lineId` / `autoHops` | CCTV13：`lineId=cctv13#0`、`autoHops=0`、`lineIndex=1/1` |
+| 新版数据源下 CCTV13 | `STABLE`、`1920x1080`、position 1330→11758 连续递增、无错误 |
+| `setSource` 自定义源 → `resetSource` | 自定义源 `channelCount=5` → `resetSource` 297ms 后 `channelCount=48`、sources 回到内置标签（无需重启） |
+| 播放失败自动跳台状态 | `cctv17` 无可用线路后自动跳到 `cctv文化精品`，`state.live.autoHops=1` |
+| 注意 | 上游源本身仍不稳定：cctv15/cctv16 可短暂 `STABLE 1920x1080` 后 position 归零并报 `E_NO_LINE_AVAILABLE`；cctv17 约 8s 无首帧被看门狗判定失败，随后自动跳到 `cctv文化精品` |
+
 ## 覆盖源
 
-设置页 / AI `setSource`、`setSources` 仍可覆盖内置源；`resetSource` 回到内置**离线快照**（assets，默认 3 个频道），完整在线 48 频道需重启 App 触发 `loadStartup()` 在线拉取。
+设置页 / AI `setSource`、`setSources` 仍可覆盖内置源；`resetSource` 立刻回到在线内置源（`loadRemoteBuiltIn`，拉取失败走缓存/assets 快照），实测无需重启即可恢复 48 频道。

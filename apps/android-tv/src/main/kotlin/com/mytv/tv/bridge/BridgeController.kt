@@ -608,8 +608,9 @@ class BridgeController(
         return buildString {
             append("{\"channelId\":${BridgeJson.str(state.selectedChannelId)}")
             append(",\"channelName\":${BridgeJson.str(state.selectedChannelName)}")
-            append(",\"channelNumber\":null,\"lineId\":null")
+            append(",\"channelNumber\":null,\"lineId\":${BridgeJson.str(state.lineId)}")
             append(",\"lineIndex\":${state.lineIndex},\"lineTotal\":${state.lineTotal}")
+            append(",\"autoHops\":${state.autoHops}")
             append(",\"playback\":\"${playbackOf(state.phase)}\"")
             append(",\"positionMs\":${state.positionMs},\"bufferedMs\":${state.bufferedMs}")
             val width = state.videoWidth

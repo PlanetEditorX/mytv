@@ -21,6 +21,7 @@ data class LiveUiState(
     val channels: List<LiveChannelSummary> = emptyList(),
     val selectedChannelId: String? = null,
     val selectedChannelName: String? = null,
+    val lineId: String? = null,
     val lineIndex: Int = 0,
     val lineTotal: Int = 0,
     val phase: SupervisorPhase = SupervisorPhase.IDLE,
@@ -70,6 +71,30 @@ class LiveSession(
             val lineId = supervisor.currentLine ?: return null
             return channel.lines.firstOrNull { it.id == lineId }?.url
         }
+
+    val currentLineId: String?
+        get() = supervisor.currentLine?.value
+
+    /** 平台层播放次数触顶时的可观测事件；不改变监督器状态。 */
+    fun notePlayRateLimited(
+        plays: Int,
+        limit: Int,
+        retryAtMs: Long,
+    ) {
+        log.emit(
+            level = EventLevel.WARN,
+            module = "live",
+            event = "live.rate_limit",
+            channelId = currentChannel?.id?.value,
+            cause = "play_rate_limit",
+            data =
+                mapOf(
+                    "plays" to plays.toString(),
+                    "limit" to limit.toString(),
+                    "retryAtMs" to retryAtMs.toString(),
+                ),
+        )
+    }
 
     fun load(channels: List<Channel>) {
         this.channels = channels
@@ -234,6 +259,7 @@ class LiveSession(
             uiState.copy(
                 selectedChannelId = channel.id.value,
                 selectedChannelName = channel.name,
+                lineId = lineId?.value,
                 lineIndex = if (index < 0) 0 else index + 1,
                 lineTotal = channel.lines.size,
                 phase = output.phase,

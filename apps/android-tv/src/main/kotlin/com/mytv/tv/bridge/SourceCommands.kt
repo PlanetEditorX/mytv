@@ -18,9 +18,9 @@ class SourceCommands(
         sourceRepository.rememberSources(urls)
     }
 
-    /** 回到内置演示源 */
+    /** 回到在线内置源（拉取失败自动走缓存 / assets 快照，不再只加载离线快照） */
     fun reset() {
-        val channels = sourceRepository.loadBuiltIn()
+        val channels = sourceRepository.loadRemoteBuiltIn()
         applyChannels(channels)
         sourceRepository.rememberSources(emptyList())
     }
@@ -37,7 +37,7 @@ class SourceCommands(
     fun describe(): String =
         sourceRepository.displaySources()
             .joinToString(",") { redactUrl(it) }
-            .ifEmpty { "assets/demo.m3u" }
+            .ifEmpty { SourceRepository.BUILT_IN_LABEL }
 
     private fun redactUrl(url: String): String {
         val noFragment = url.substringBefore('#')

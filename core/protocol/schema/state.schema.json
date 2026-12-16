@@ -133,9 +133,10 @@
         "channelId": { "type": "string" },
         "channelName": { "type": "string" },
         "channelNumber": { "type": ["integer", "null"] },
-        "lineId": { "type": "string" },
+        "lineId": { "type": ["string", "null"] },
         "lineIndex": { "type": "integer", "minimum": 0 },
         "lineTotal": { "type": "integer", "minimum": 0 },
+        "autoHops": { "type": "integer", "minimum": 0 },
         "playback": {
           "type": "string",
           "enum": ["IDLE", "PROBING", "WARMING", "PLAYING", "BUFFERING", "SWITCHING", "ERROR"]

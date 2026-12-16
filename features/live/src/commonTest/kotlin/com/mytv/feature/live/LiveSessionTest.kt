@@ -365,4 +365,19 @@ class LiveSessionTest {
         assertNull(session.autoAdvance(nowMs = 2_000, reason = "player_error"))
         assertEquals("c1", session.state.selectedChannelId)
     }
+
+    @Test
+    fun stateExposesCurrentLineIdAndRateLimitEvent() {
+        val session = session()
+        session.load(listOf(channel("c1", "C1", listOf("hd", "sd"))))
+        session.selectChannel("c1", nowMs = 0)
+        assertEquals("hd", session.currentLineId)
+        assertEquals("hd", session.state.lineId)
+
+        session.notePlayRateLimited(plays = 8, limit = 8, retryAtMs = 60_000)
+        val event = session.events(0, 50).firstOrNull { it.event == "live.rate_limit" }
+        assertNotNull(event)
+        assertEquals("c1", event.channelId)
+        assertEquals("play_rate_limit", event.cause)
+    }
 }

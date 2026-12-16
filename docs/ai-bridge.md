@@ -137,5 +137,7 @@ curl -s "http://192.168.1.11:8686/v1/events?sinceSeq=0&limit=20" \
 ## 已知限制（当前）
 
 - 播放器已接 Media3：`state.live.positionMs/bufferedMs/resolution` 来自真实 `ExoLivePlayer` 采样（`resolution` 非空可证明出画）；`playback` 仍由 `SupervisorPhase` 映射，不等于硬解一定出画。
+- `state.live.lineId` 为监督器当前线路 id（`<频道id>#<线路序号>`，如 `cctv13#0`），无线路时为 `null`；`state.live.autoHops` 为本轮自动跳台已用次数（上限 3，稳定 10s 或手动选台重置）。
+- `live.rate_limit` 事件表示 60s/8 次播放保险触顶，平台层已排程到窗口结束后重试。
 - `/v1/stream`（WS）未实现。
 

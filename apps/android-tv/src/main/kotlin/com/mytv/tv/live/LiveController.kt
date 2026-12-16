@@ -109,21 +109,41 @@ class LiveController(
             return
         }
         if (!allowPlay()) {
-            player.stop()
+            deferForRateLimit()
             return
         }
         player.play(url)
     }
 
-    /** 熔断保险：60 秒内最多重试 MAX_PLAYS_PER_MINUTE 次，防止任何形式的重试风暴。 */
+    /**
+     * 播放次数达到上限时不能静默 stop 之后不管：
+     * 停掉画面并延迟到窗口结束后再走 supervisor.retry，否则会永远卡在探测态。
+     */
+    private fun deferForRateLimit() {
+        if (retryScheduled) {
+            return
+        }
+        retryScheduled = true
+        player.stop()
+        pendingAutoHop = false
+        pendingReason = "rate_limited"
+        val remaining = (windowStartMs + WINDOW_MS - now()).coerceIn(MIN_RETRY_MS, WINDOW_MS)
+        session.notePlayRateLimited(playsInWindow, MAX_PLAYS_PER_MINUTE, now() + remaining)
+        handler.postDelayed(retryRunnable, remaining)
+    }
+
+    /** 熔断保险：60 秒内最多播放 MAX_PLAYS_PER_MINUTE 次，防止任何形式的重试风暴。 */
     private fun allowPlay(): Boolean {
         val now = now()
-        if (now - windowStartMs > WINDOW_MS) {
+        if (playsInWindow == 0 || now - windowStartMs >= WINDOW_MS) {
             windowStartMs = now
             playsInWindow = 0
         }
+        if (playsInWindow >= MAX_PLAYS_PER_MINUTE) {
+            return false
+        }
         playsInWindow += 1
-        return playsInWindow <= MAX_PLAYS_PER_MINUTE
+        return true
     }
 
     /**
