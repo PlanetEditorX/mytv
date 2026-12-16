@@ -12,6 +12,7 @@ class WatchdogTest {
         isPlaying: Boolean = true,
         firstFrameAtMs: Long? = 0,
         lastError: String? = null,
+        frameAgeMs: Long? = null,
     ): PlaybackFacts =
         PlaybackFacts(
             positionMs = positionMs,
@@ -19,6 +20,7 @@ class WatchdogTest {
             isPlaying = isPlaying,
             firstFrameAtMs = firstFrameAtMs,
             lastError = lastError,
+            frameAgeMs = frameAgeMs,
         )
 
     @Test
@@ -91,6 +93,44 @@ class WatchdogTest {
             WatchdogReason.BUFFER_EMPTY,
             watchdog.observe(facts(3_500, bufferedMs = 0, firstFrameAtMs = 0), now),
         )
+    }
+
+    @Test
+    fun detectsFrameStallEvenWhenPositionAdvances() {
+        val watchdog = Watchdog(WatchdogConfig(frameStallMs = 8_000, positionStallMs = 60_000))
+        var now = 0L
+        watchdog.reset(now)
+        assertNull(watchdog.observe(facts(1_000, frameAgeMs = 500), now))
+        now = 8_500
+        assertEquals(
+            WatchdogReason.FRAME_STALLED,
+            watchdog.observe(facts(9_500, frameAgeMs = 9_000), now),
+        )
+    }
+
+    @Test
+    fun freshFramesNeverTriggerFrameStall() {
+        val watchdog = Watchdog(WatchdogConfig(frameStallMs = 8_000, positionStallMs = 60_000))
+        var now = 0L
+        watchdog.reset(now)
+        repeat(10) {
+            now += 5_000
+            assertNull(watchdog.observe(facts(now, bufferedMs = 10_000, frameAgeMs = 400), now))
+        }
+    }
+
+    @Test
+    fun missingFrameHeartbeatOrPauseNeverTriggersFrameStall() {
+        val watchdog = Watchdog(WatchdogConfig(frameStallMs = 2_000, positionStallMs = 60_000))
+        var now = 0L
+        watchdog.reset(now)
+        now = 5_000
+        assertNull(watchdog.observe(facts(5_000, frameAgeMs = null), now))
+        now = 10_000
+        assertNull(watchdog.observe(facts(10_000, isPlaying = false, frameAgeMs = 9_000), now))
+        // 刚恢复播放，旧帧时间戳不能立刻判死
+        now = 11_000
+        assertNull(watchdog.observe(facts(11_000, frameAgeMs = 10_000), now))
     }
 
     @Test

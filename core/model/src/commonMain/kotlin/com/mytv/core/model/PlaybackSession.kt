@@ -13,6 +13,8 @@ data class PlaybackFacts(
     val width: Int? = null,
     val height: Int? = null,
     val lastError: String? = null,
+    /** 距最近一次视频帧回调过去的毫秒数；null 表示尚未收到帧回调（如纯音频/未起播），不参与卡死判定。 */
+    val frameAgeMs: Long? = null,
 )
 
 data class PlaybackSession(

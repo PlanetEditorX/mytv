@@ -27,7 +27,7 @@
     },
     "cause": {
       "type": ["string", "null"],
-      "enum": [null, "position_stalled", "no_first_frame", "player_error", "network_lost", "buffer_empty"]
+      "enum": [null, "position_stalled", "no_first_frame", "player_error", "network_lost", "buffer_empty", "frame_stalled"]
     },
     "message": { "type": ["string", "null"] },
     "data": {

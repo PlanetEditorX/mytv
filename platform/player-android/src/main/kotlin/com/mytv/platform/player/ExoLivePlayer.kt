@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.OptIn
@@ -15,6 +16,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -35,6 +37,20 @@ class ExoLivePlayer(
     private var videoWidth: Int? = null
     private var videoHeight: Int? = null
     private var surface: PlayerView? = null
+    private var lastFrameAtElapsedMs: Long = 0L
+
+    /** 每解出一帧回调一次，用来识别「position 在走但画面定住」的假播放。 */
+    @OptIn(UnstableApi::class)
+    private val frameListener =
+        object : AnalyticsListener {
+            override fun onVideoFrameProcessingOffset(
+                eventTime: AnalyticsListener.EventTime,
+                totalProcessingOffsetUs: Long,
+                frameCount: Int,
+            ) {
+                lastFrameAtElapsedMs = SystemClock.elapsedRealtime()
+            }
+        }
 
     /**
      * 给 Compose 用的视频 Surface。同一时刻只有一个 PlayerView，
@@ -71,6 +87,7 @@ class ExoLivePlayer(
         lastError = null
         videoWidth = null
         videoHeight = null
+        lastFrameAtElapsedMs = 0L
 
         val instance =
             ExoPlayer.Builder(context)
@@ -94,6 +111,7 @@ class ExoLivePlayer(
                 }
             },
         )
+        instance.addAnalyticsListener(frameListener)
         instance.prepare()
         instance.playWhenReady = true
         player = instance
@@ -152,6 +170,12 @@ class ExoLivePlayer(
                 width = videoWidth,
                 height = videoHeight,
                 lastError = lastError,
+                frameAgeMs =
+                    if (lastFrameAtElapsedMs > 0) {
+                        (SystemClock.elapsedRealtime() - lastFrameAtElapsedMs).coerceAtLeast(0)
+                    } else {
+                        null
+                    },
             )
         onFacts(facts)
     }

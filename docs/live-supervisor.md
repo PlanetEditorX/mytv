@@ -38,7 +38,7 @@ IDLE ──start()──► PROBING ──首帧──► STABLE
 | 机制 | 规则 |
 |---|---|
 | 候选评分 | 分辨率 40 + 优先级 20 + 历史成功率 30 + 失败新鲜度 10；熔断线路 −1000 |
-| 看门狗优先级 | 断网 > 播放器报错 > 无首帧 > position 停滞(8s) > 空缓冲(3s) |
+| 看门狗优先级 | 断网 > 播放器报错 > 无首帧 > position 停滞(8s) > 帧心跳停滞(8s) > 空缓冲(3s)；帧心跳来自 Media3 `onVideoFrameProcessingOffset`，防「position 按墙钟走但画面定住」 |
 | 回退 | 新线路在 90s 窗口内失败 → 回退到上一好线路 |
 | 熔断 | 同一线路连续失败 2 次 → 熔断 10 分钟（成功则清零） |
 | 退避 | 1.2s → 3s → 6s → 12s |
@@ -58,13 +58,14 @@ IDLE ──start()──► PROBING ──首帧──► STABLE
 ## 事件（P1 接入时发）
 
 `live.line.probe.result`、`live.firstframe`、`live.watchdog.trigger`（带 `cause`）、
-`live.line.switch.begin/success/fail`、`live.circuit.open/close`、`live.supervisor.transition`、`live.error`、`live.channel.auto_next`、`live.rate_limit`。
+`live.line.switch.begin/success/fail`、`live.circuit.open/close`、`live.supervisor.transition`、`live.error`、`live.channel.auto_next`、`live.rate_limit`；
+`live.watchdog.trigger` 的 `cause` 新增 `frame_stalled`（帧心跳超时，events schema 已同步）。
 
 ## 测试
 
 `core:live` 全部假时钟，无真实等待：
 
 - `LineScorerTest`：分辨率/优先级/成功率/新鲜度/熔断/排序（7）
-- `WatchdogTest`：position 停滞、无首帧、播放器错误、断网、空缓冲、暂停不误判（7）
+- `WatchdogTest`：position 停滞、无首帧、播放器错误、断网、空缓冲、暂停不误判、帧心跳停滞（position 仍前进）、帧新鲜不误判、无帧回调/暂停恢复不误判（10）
 - `LineSupervisorTest`：选线、首帧转 STABLE、停滞换线、快速失败回退、连续失败熔断、全部熔断报错、降级重载、断网换线、网络恢复重探、手动换线、未知线路拒绝、reset（12）
 - `LiveSessionTest`：会话状态/换线/事件（10）+ 自动跳台（6：下一频道+事件、3 次上限、稳定 10s 重置、用户选台重置、跳过本轮已失败频道、单频道返回 null）+ 当前线路 id / 限流事件（1）

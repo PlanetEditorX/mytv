@@ -2,12 +2,13 @@ package com.mytv.core.live
 
 import com.mytv.core.model.PlaybackFacts
 
-enum class WatchdogReason { POSITION_STALLED, NO_FIRST_FRAME, PLAYER_ERROR, NETWORK_LOST, BUFFER_EMPTY }
+enum class WatchdogReason { POSITION_STALLED, NO_FIRST_FRAME, PLAYER_ERROR, NETWORK_LOST, BUFFER_EMPTY, FRAME_STALLED }
 
 data class WatchdogConfig(
     val positionStallMs: Long = 8_000,
     val noFirstFrameMs: Long = 10_000,
     val bufferEmptyMs: Long = 3_000,
+    val frameStallMs: Long = 8_000,
 )
 
 /**
@@ -23,6 +24,7 @@ class Watchdog(
     private var lastPositionChangeAtMs: Long = 0
     private var firstFrameSeen: Boolean = false
     private var emptyBufferSinceMs: Long = NOT_STARTED
+    private var playingSinceMs: Long = NOT_STARTED
 
     fun reset(nowMs: Long) {
         startedAtMs = nowMs
@@ -30,6 +32,7 @@ class Watchdog(
         lastPositionChangeAtMs = nowMs
         firstFrameSeen = false
         emptyBufferSinceMs = NOT_STARTED
+        playingSinceMs = NOT_STARTED
     }
 
     fun observe(
@@ -60,6 +63,23 @@ class Watchdog(
             lastPositionChangeAtMs = nowMs
         } else if (nowMs - lastPositionChangeAtMs > config.positionStallMs) {
             return WatchdogReason.POSITION_STALLED
+        }
+
+        // 直播流 position 可能按墙钟前进而画面定住；用真实帧回调心跳补充检测。
+        // 仅在持续播放满一个窗口后才判，避免暂停恢复后拿旧帧时间戳误杀。
+        if (!facts.isPlaying) {
+            playingSinceMs = NOT_STARTED
+        } else {
+            if (playingSinceMs == NOT_STARTED) {
+                playingSinceMs = nowMs
+            }
+            val frameAge = facts.frameAgeMs
+            if (frameAge != null &&
+                nowMs - playingSinceMs >= config.frameStallMs &&
+                frameAge > config.frameStallMs
+            ) {
+                return WatchdogReason.FRAME_STALLED
+            }
         }
 
         if (facts.isPlaying && facts.bufferedMs <= 0) {
