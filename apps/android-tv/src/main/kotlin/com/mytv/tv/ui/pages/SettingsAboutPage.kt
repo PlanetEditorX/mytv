@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -36,6 +37,7 @@ internal fun SettingsAboutPage(
     val authRevision = bridge.authRevision
     val paired = remember(authRevision) { bridge.isPaired() }
     val backFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { backFocus.requestFocus() } }
     val scopeText =
         "${if (liveState.showingAllChannels) "全部频道" else "仅央视/卫视"} · " +
             "显示 ${liveState.channels.size} / 共 ${liveState.totalChannelCount} 个频道"

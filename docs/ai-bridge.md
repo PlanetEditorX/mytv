@@ -9,7 +9,7 @@
 | POST | `/v1/pair` | 配对换取 token（scope: readonly / control） |
 | GET | `/v1/state` | 全局状态快照 |
 | GET | `/v1/ui/tree?depth=visible\|full` | 语义 UI 树 |
-| POST | `/v1/actions` | 执行动作（key/tap/navigate/scroll/text/play/switchLine/setConfig/setPluginConfig/installPlugin/vodSearch/playVod/runRecipe/waitFor） |
+| POST | `/v1/actions` | 执行动作（key/tap/navigate/scroll/text/aiKeyboard/play/switchLine/setConfig/setPluginConfig/installPlugin/vodSearch/playVod/runRecipe/waitFor） |
 | GET | `/v1/events?sinceSeq=&limit=` | 结构化事件轮询 |
 | GET | `/v1/diagnostics/bundle` | 诊断包 zip（manifest/state/ui-tree/events/timeline/config/network） |
 | POST | `/v1/recipes/run` | 回放测试配方 |
@@ -144,6 +144,24 @@ curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <t
 #     "showingAllChannels":false,"channelCount":50,"totalChannelCount":667}
 # 电视设置页「AI 与网页管理」与 admin.html 都基于它展示密钥；重置配对只在电视设置页做（需二次确认 4s 内）
 
+# 4.1.5) 文本输入（系统键盘 / AI 自绘键盘二选一）
+# 手动：遥控器聚焦输入框后按 OK/点击，弹出系统输入法（搜狗 TV）；聚焦本身不弹。
+# AI：两条路——
+#   (a) text 一步写入字段，submit=true 时同时触发提交（搜索/保存）。字段 nodeId 必须当前已注册。
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' \
+  -d '{"action":"text","args":{"nodeId":"vod.searchField","text":"matrix","submit":true}}'
+#   (b) aiKeyboard 唤起 AI 专用自绘键盘覆盖层（手动无入口），再逐字符 tap 按键节点：
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' \
+  -d '{"action":"aiKeyboard","args":{"nodeId":"vod.searchField"}}'
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' -d '{"action":"tap","args":{"nodeId":"vod.key.M"}}'
+# ... tap vod.key.A / vod.key.T ... 最后 tap vod.key.search（或 settings.kb.confirm）提交。
+# 可输入字段 nodeId：vod.searchField、settings.source.editor、settings.pluginConfigField、settings.epgField
+# 自绘键盘节点：vod.key.<大写字符>/space/backspace/clear/search/close；settings.kb.key.<小写>/space/backspace/clear/confirm/cancel
+# 未注册的 nodeId 返回 E_ACTION_UNSUPPORTED "no input field registered"。
+
 # 4.2) 影视：跨插件搜索 / 指定插件与线路播放（state.vod 可见 pluginId/itemId/line）
 curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
   -H 'content-type: application/json' -d '{"action":"vodSearch","args":{"keyword":"matrix","page":1}}'
@@ -177,7 +195,8 @@ curl -s "http://192.168.1.11:8686/v1/events?sinceSeq=0&limit=20" \
 
 - 监听 `0.0.0.0:8686`，仅接受私网来源（10/172.16-31/192.168/loopback），否则 403。
 - 配对成功后**轮换配对码**；token 持久化在 `shared_prefs/mytv_bridge.xml`（debug 下可用 `run-as` 读取）。
-- `key` 动作走 `decorView.dispatchKeyEvent`，2 秒超时；`tap` 命中 `channel.*` 时直接切台，其余按语义节点 `bounds` 注入触摸（任意 Compose 可点击节点，含屏幕键盘按键）。
+- `key` 动作走 `decorView.dispatchKeyEvent`，2 秒超时；`tap` 命中 `channel.*` 时直接切台，其余按语义节点 `bounds` 注入触摸（任意 Compose 可点击节点，含 AI 自绘键盘按键）。
+- 文本输入：手动走系统输入法（`BasicTextField`，聚焦不弹、OK/点击才弹）；AI 走 `text` 一步写入或 `aiKeyboard` 唤起自绘键盘逐字符 tap。自绘键盘对手动遥控器无入口，只能由 Bridge 唤起。
 - 所有事件同时写 logcat：`adb logcat -s MYTV_EVENT`（JSON 单行，可直接喂给 AI）。
 - 未实现动作返回 `E_ACTION_UNSUPPORTED`（如 `screenshot`、`setConfig`、`installPlugin`）。
 

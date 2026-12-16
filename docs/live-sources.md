@@ -52,14 +52,14 @@
 - 所有子页顶部 `settings.back`（进入自动聚焦，BACK 键也可返回）；子页正文为 `LazyColumn`，视口外节点 `bounds=0`，需方向键滚动。
 - 全部设置都能只用遥控器完成，也都能在网页管理台（`/admin`）或 AI Bridge 完成：
   - 直播源：`settings.scope.value` / `settings.scope.toggle`、`settings.source.section`、逐源 `.probe/.toggle/.up/.down/.edit/.delete`、
-    `settings.source.add`（弹出同窗口整页屏幕键盘 `settings.kb.*` 输入 URL）、`settings.source.probe`、`settings.source.reset`、`settings.source.status`。
-  - 影视与节目单：TVBox 配置卡（`settings.pluginConfig.<id>`、`settings.pluginConfigField` 点击后弹 `settings.kb.*` 输入、`settings.config.clear/status`）、
-    EPG 卡（`settings.epgField` 点击后弹键盘、`settings.epg.clear/status`）。
+    `settings.source.add` / `.edit`（在页内展开输入框 `settings.source.editor`，手动按 OK 弹系统输入法；AI 可 `text` 写入或 `aiKeyboard` 唤起自绘键盘）、`settings.source.probe`、`settings.source.reset`、`settings.source.status`。
+  - 影视与节目单：TVBox 配置卡（`settings.pluginConfig.<id>`、`settings.pluginConfigField` 按 OK 弹系统输入法、`settings.config.save/clear/status`）、
+    EPG 卡（`settings.epgField` 按 OK 弹系统输入法、`settings.epg.save/clear/status`）。
   - AI 与网页管理：`settings.bridgeUrl`、`settings.admin`、`settings.pairStatus`、`settings.pairCode`、`settings.token`（已配对时明文显示 Token）、
     `settings.pair.reset`（4 秒内连按两次确认，清除 Token 并换新配对码）、`settings.bridge.status`。
   - 系统与关于：`settings.about.version/device/android/abi/channels/sources/plugins/bridge`。
-- 屏幕键盘默认**不自动弹出**：焦点移到输入框只高亮，不弹键盘；按 OK/点击输入框才打开；设置页用同窗口整页替换的 `TvKeyboardScreen`
-  （节点 `settings.kb.text`、`settings.kb.key.<字符>`、`settings.kb.shift/space/backspace/clear/confirm/cancel`），避免 Dialog 窗口收不到遥控器/桥接点击。
+- 输入方式（2026-12-16 重做）：输入框统一为系统 `BasicTextField`。手动时焦点移到输入框只高亮、不弹键盘；按 OK/点击才弹出系统输入法（设备默认搜狗 TV），按输入法完成键或页面「保存/确定」按钮提交。
+  自绘键盘改为 **AI 专用**：手动遥控器无任何入口，只能由 Bridge `aiKeyboard` 动作唤起全屏覆盖层（节点沿用 `settings.kb.text`、`settings.kb.key.<字符>`、`settings.kb.space/backspace/clear/confirm/cancel` 与 VOD 的 `vod.key.*`），逐字符 tap 输入。AI 也可用 `text` 动作一步写入任意已注册字段。
 - 聚合分组兼容：多源聚合后分组是「央视 / 卫视 / 其他」，`ChannelScope` 默认范围同时识别「央视频道 / 卫视频道 / 央视 / 卫视」（+ 调试），
   因此存在自定义源时默认范围依然有频道（实测 5 源聚合默认显示 43 / 共 658）；「其他」仍默认隐藏，可用 `settings.scope.toggle` 看全部。
 
@@ -93,12 +93,12 @@
 | 首页与导航 | `settings.stat.sources=启用 5/5`（含测试源时）、`settings.cat.*` 四瓦片；`DPAD_RIGHT` 进内容聚焦 `settings.cat.sources`，OK 进子页聚焦 `settings.back` |
 | 范围切换 | 遥控 OK `settings.scope.toggle`：`仅央视/卫视 显示 43/658` ↔ `全部频道 658/658`，`/v1/state` 同步 `showingAllChannels` 与 `channelCount` |
 | 自定义源聚合 | 5 源聚合（4 内置 + mock）默认范围 `channelCount=43 / total=658`（修复前为 0：聚合分组「央视/卫视」未被默认范围识别） |
-| 遥控添加源 | 滚到 `settings.source.add` → OK 进 `TvKeyboardScreen` 聚焦 `settings.kb.key.a`；逐键 tap 输入 `http://192.168.1.190:18082/mock2.m3u` 后 `settings.kb.text` 完全一致；`settings.kb.confirm` → `启用 6/6`，`listSources` 新增 `192.168.1.190`（`probeOk=false`） |
+| 添加源 | 滚到 `settings.source.add` → OK 在页内展开 `settings.source.editor`；手动按 OK 弹系统输入法，或 AI `text {nodeId:"settings.source.editor",text:"http://…",submit:true}` 一步写入；`settings.source.editor.confirm` → `启用 6/6`，`listSources` 新增条目 |
 | 恢复默认源 | 方向键到 `settings.source.reset` → OK：`settings.source.status=已恢复默认 4 个内置源`，`listSources` 回到 4 内置，`channelCount=50 / total=667` |
 | 桥接页密钥 | `settings.pairCode=649505`、`settings.token=93c5…6ce` 明文显示；`settings.pairStatus=已配对` |
 | 重置配对 | 4 秒内连按两次 `settings.pair.reset` → logcat `AI Bridge pairing reset, new pair code issued`；旧 Token 立即 401，`shared_prefs` 只剩新 `pairCode`（无 token）；用新配对码 `/v1/pair` 换取新 Token 后设置页显示新配对码 + 新 Token + 状态「已清除配对，并生成新的配对码」（实测后已恢复原 Token/配对码） |
 | 源增删改（桥接） | `addSource` mock → 5 源；`updateSource {index:4,name:"改名临时源"}` → 列表名称更新；`removeSource {index:4}` → 回到 4 源 `channelCount=50`；`moveSource index=4 up` → 测试源从 4 移到 3 |
-| VOD 键盘 | 遥控把焦点移到 `vod.searchField`：`vod.key.*` 节点数 0；OK 后弹出键盘并聚焦 `vod.key.A`，再按 OK 输入 `A`，`tap vod.key.search` → 搜索 2 部，焦点回到 `vod.searchField`、键盘收起 |
+| 文本输入 | 手动：焦点移到 `vod.searchField` 不弹键盘，OK/点击弹系统输入法；AI：`text` 一步写入搜索，或 `aiKeyboard` 唤起自绘键盘逐字符 tap（`vod.key.*` 仅在唤起后出现），`tap vod.key.search` 提交 |
 | AI 冒烟 | `node tools/ai-smoke/run.mjs` 10/10 通过 |
 
 ## 启动预检

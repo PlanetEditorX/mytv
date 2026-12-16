@@ -21,6 +21,7 @@ import com.mytv.platform.player.ExoLivePlayer
 import com.mytv.tv.bridge.BridgeController
 import com.mytv.tv.live.LiveController
 import com.mytv.tv.source.SourceRepository
+import com.mytv.tv.ui.pages.AiKeyboardOverlay
 import com.mytv.tv.ui.pages.LivePage
 import com.mytv.tv.ui.pages.PluginsPage
 import com.mytv.tv.ui.pages.SettingsActions
@@ -88,6 +89,8 @@ fun AppShell(
                         actions = SettingsActions(onToggleChannelScope, onSourcesChanged, onProbeSources),
                     )
             }
+            // AI 专用自绘键盘：手动无入口，仅 Bridge aiKeyboard 动作唤起，叠在最上层。
+            AiKeyboardOverlay()
         }
     }
 }

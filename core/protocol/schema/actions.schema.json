@@ -14,7 +14,7 @@
     "actionName": {
       "type": "string",
       "enum": [
-        "navigate", "key", "tap", "focus", "scroll", "text", "play", "pause", "resume", "setSource", "resetSource",
+        "navigate", "key", "tap", "focus", "scroll", "text", "aiKeyboard", "play", "pause", "resume", "setSource", "resetSource",
         "switchLine", "setConfig", "installPlugin", "runRecipe", "waitFor", "screenshot"
       ]
     },
@@ -41,6 +41,7 @@
             { "$ref": "#/definitions/focusArgs" },
             { "$ref": "#/definitions/scrollArgs" },
             { "$ref": "#/definitions/textArgs" },
+            { "$ref": "#/definitions/aiKeyboardArgs" },
             { "$ref": "#/definitions/playArgs" },
             { "$ref": "#/definitions/switchLineArgs" },
             { "$ref": "#/definitions/setConfigArgs" },
@@ -100,6 +101,12 @@
         "text": { "type": "string" },
         "submit": { "type": "boolean" }
       }
+    },
+    "aiKeyboardArgs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nodeId"],
+      "properties": { "nodeId": { "type": "string" } }
     },
     "playArgs": {
       "type": "object",

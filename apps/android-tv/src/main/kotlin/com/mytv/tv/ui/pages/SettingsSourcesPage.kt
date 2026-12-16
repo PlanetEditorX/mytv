@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,8 +51,8 @@ private data class SourceRowUi(
     val actions: SourceRowActions,
 )
 
-private data class SourceEditorSpec(
-    val spec: TvKeyboard,
+private data class SourceEditor(
+    val title: String,
     val onConfirm: (String) -> Unit,
 )
 
@@ -75,8 +77,18 @@ internal fun SettingsSourcesPage(
     val entries = remember(revision) { repository.registry.snapshot() }
     val enabledCount = entries.count { it.enabled }
     var message by remember { mutableStateOf("") }
-    var editor by remember { mutableStateOf<SourceEditorSpec?>(null) }
+    var editor by remember { mutableStateOf<SourceEditor?>(null) }
+    var draft by remember { mutableStateOf("") }
     val backFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { backFocus.requestFocus() } }
+    val editorFocus = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+    LaunchedEffect(editor) {
+        if (editor != null) {
+            listState.animateScrollToItem(0)
+            runCatching { editorFocus.requestFocus() }
+        }
+    }
     val showingAll = liveState.showingAllChannels
     val scopeText =
         "当前：${if (showingAll) "全部频道" else "仅央视/卫视"} · " +
@@ -88,25 +100,68 @@ internal fun SettingsSourcesPage(
             onMessage = { message = it },
         )
 
-    val activeEditor = editor
-    if (activeEditor != null) {
+    fun openEditor(
+        title: String,
+        initial: String,
+        onConfirm: (String) -> Unit,
+    ) {
+        draft = initial
+        editor = SourceEditor(title = title, onConfirm = onConfirm)
+    }
+
+    if (editor != null) {
         BackHandler { editor = null }
-        TvKeyboardScreen(
-            spec = activeEditor.spec,
-            onDismiss = { editor = null },
-            onConfirm = { value ->
-                editor = null
-                activeEditor.onConfirm(value.trim())
-            },
-        )
-        return
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(MyTvSpacing.md),
         contentPadding = PaddingValues(bottom = MyTvSpacing.xxl),
     ) {
+        if (editor != null) {
+            item(key = "sources.editor") {
+                SettingsCard {
+                    SettingsCardTitle(text = editor!!.title)
+                    SystemTextField(
+                        spec =
+                            SystemTextFieldSpec(
+                                nodeId = "settings.source.editor",
+                                label = "源地址（M3U / TXT）",
+                                prefix = "settings.kb",
+                                placeholder = "http:// 或 https:// 开头",
+                                focusRequester = editorFocus,
+                            ),
+                        value = draft,
+                        onValueChange = { draft = it },
+                        onSubmit = { value ->
+                            editor?.let { current ->
+                                current.onConfirm(value.trim())
+                                editor = null
+                            }
+                        },
+                    )
+                    SettingsButtonRow {
+                        SettingsButton(
+                            label = "确定",
+                            nodeId = "settings.source.editor.confirm",
+                            onClick = {
+                                editor?.let { current ->
+                                    current.onConfirm(draft.trim())
+                                    editor = null
+                                }
+                            },
+                            tone = SettingsTone.ACCENT,
+                        )
+                        SettingsButton(
+                            label = "取消",
+                            nodeId = "settings.source.editor.cancel",
+                            onClick = { editor = null },
+                        )
+                    }
+                }
+            }
+        }
         item(key = "sources.header") {
             SettingsPageHeader(
                 title = "频道与直播源",
@@ -166,22 +221,17 @@ internal fun SettingsSourcesPage(
                             index = index,
                             entry = entry,
                             onEdit = { value ->
-                                editor =
-                                    SourceEditorSpec(
-                                        spec =
-                                            TvKeyboard(
-                                                title = "编辑源地址 · ${entry.name}",
-                                                initial = entry.url,
-                                                hint = "确认后保存完整 URL 并重新拉取频道",
-                                            ),
-                                        onConfirm = { url ->
-                                            val result = repository.registry.update(index, url = url)
-                                            message = mutationMessage(result, "已保存 ${entry.name} 的地址")
-                                            if (result == SourceMutationResult.OK) {
-                                                onSourcesChanged()
-                                            }
-                                        },
-                                    )
+                                openEditor(
+                                    title = "编辑源地址 · ${entry.name}",
+                                    initial = value,
+                                    onConfirm = { url ->
+                                        val result = repository.registry.update(index, url = url)
+                                        message = mutationMessage(result, "已保存 ${entry.name} 的地址")
+                                        if (result == SourceMutationResult.OK) {
+                                            onSourcesChanged()
+                                        }
+                                    },
+                                )
                             },
                         ),
                 ),
@@ -194,22 +244,17 @@ internal fun SettingsSourcesPage(
                         label = "添加频道源",
                         nodeId = "settings.source.add",
                         onClick = {
-                            editor =
-                                SourceEditorSpec(
-                                    spec =
-                                        TvKeyboard(
-                                            title = "添加频道源",
-                                            initial = "",
-                                            hint = "输入 M3U/TXT 地址（http:// 或 https://）",
-                                        ),
-                                    onConfirm = { url ->
-                                        val result = repository.registry.add(url)
-                                        message = mutationMessage(result, "已添加频道源")
-                                        if (result == SourceMutationResult.OK) {
-                                            onSourcesChanged()
-                                        }
-                                    },
-                                )
+                            openEditor(
+                                title = "添加频道源",
+                                initial = "",
+                                onConfirm = { url ->
+                                    val result = repository.registry.add(url)
+                                    message = mutationMessage(result, "已添加频道源")
+                                    if (result == SourceMutationResult.OK) {
+                                        onSourcesChanged()
+                                    }
+                                },
+                            )
                         },
                         tone = SettingsTone.ACCENT,
                     )

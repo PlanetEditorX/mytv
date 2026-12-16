@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,9 +72,6 @@ internal fun SettingsPageHeader(
     onBack: (() -> Unit)? = null,
     backFocusRequester: FocusRequester? = null,
 ) {
-    if (onBack != null && backFocusRequester != null) {
-        LaunchedEffect(Unit) { runCatching { backFocusRequester.requestFocus() } }
-    }
     Column(verticalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
         if (onBack != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {

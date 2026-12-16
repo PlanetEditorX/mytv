@@ -36,6 +36,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+@Suppress("LargeClass") // AI Bridge 动作分发器：动作分支集中在本类，拆解会破坏内聚。
 class BridgeController(
     private val activity: ComponentActivity,
     private val session: LiveSession,
@@ -67,6 +68,7 @@ class BridgeController(
         BridgeDiagnostics(activity, session, ::stateJson, ::uiTreeJson, ::encode, sourceCommands::describe)
     private val marketActions = MarketActions()
     private val vodActions = VodActions(vodController) { block -> onMain(block) }
+    private val aiInputActions = AiInputActions(mainHandler)
     private val adminHtml: String by lazy {
         runCatching {
             activity.assets.open(ADMIN_ASSET).bufferedReader().use { it.readText() }
@@ -242,7 +244,7 @@ class BridgeController(
             "settingsInfo" -> doSettingsInfo(startedAt)
             "screenshot" -> actionError(startedAt, "E_ACTION_UNSUPPORTED", "screenshot disabled")
             else ->
-                sourceCommands.handle(action, args, startedAt)
+                aiInputActions.handle(action, args, startedAt) ?: sourceCommands.handle(action, args, startedAt)
                     ?: actionError(startedAt, "E_ACTION_UNSUPPORTED", "not implemented: $action")
         }
     }
@@ -702,24 +704,28 @@ class BridgeController(
         private const val KEY_TOKEN = "token"
         private const val CHANNEL_PREFIX = "channel."
         private const val ADMIN_ASSET = "admin.html"
-        private val WRITE_ACTIONS =
-            setOf(
-                "setConfig",
-                "setPluginConfig",
-                "installPlugin",
-                "setSource",
-                "setSources",
-                "resetSource",
-                "setSourceEnabled",
-                "moveSource",
-                "addSource",
-                "updateSource",
-                "removeSource",
-                "setChannelScope",
-                "setEpg",
-                "resetEpg",
-            )
     }
 }
+
+/** 写动作集合（只读模式下拒绝）；置于类外以控制 BridgeController 类体积。 */
+private val WRITE_ACTIONS =
+    setOf(
+        "setConfig",
+        "setPluginConfig",
+        "installPlugin",
+        "setSource",
+        "setSources",
+        "resetSource",
+        "setSourceEnabled",
+        "moveSource",
+        "addSource",
+        "updateSource",
+        "removeSource",
+        "setChannelScope",
+        "setEpg",
+        "resetEpg",
+        "aiKeyboard",
+        "text",
+    )
 
 private fun JsonObject?.arg(key: String): String? = (this?.get(key) as? JsonPrimitive)?.content

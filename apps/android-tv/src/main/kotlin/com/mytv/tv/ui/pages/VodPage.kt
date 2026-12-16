@@ -28,8 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -46,6 +44,7 @@ import androidx.tv.material3.Text
 import com.mytv.core.plugins.InstalledPlugin
 import com.mytv.platform.player.ExoLivePlayer
 import com.mytv.tv.plugin.PluginHost
+import com.mytv.tv.ui.AiKeyboardHost
 import com.mytv.tv.ui.uiNode
 import com.mytv.tv.vod.VodController
 import com.mytv.tv.vod.VodHistoryEntry
@@ -100,18 +99,10 @@ fun VodPage(
     var playingEpisode by remember { mutableStateOf(0) }
     var lineSwitchAttempts by remember { mutableStateOf(0) }
     var sourceSwitchAttempts by remember { mutableStateOf(0) }
-    var keyboardVisible by remember { mutableStateOf(false) }
-    var restoreSearchFocusTick by remember { mutableStateOf(0) }
     var searchHits by remember { mutableStateOf<List<VodHit>>(emptyList()) }
     var searchHasMore by remember { mutableStateOf(false) }
     var searchPage by remember { mutableStateOf(1) }
     val appContext = LocalContext.current.applicationContext
-    val searchFocus = remember { FocusRequester() }
-    LaunchedEffect(restoreSearchFocusTick) {
-        if (restoreSearchFocusTick > 0) {
-            runCatching { searchFocus.requestFocus() }
-        }
-    }
     val historyPrefs = remember { appContext.getSharedPreferences(HISTORY_PREFS, android.content.Context.MODE_PRIVATE) }
     var history by remember { mutableStateOf(loadHistory(historyPrefs)) }
     val historyRevision = controller.historyRevision
@@ -271,8 +262,8 @@ fun VodPage(
         saveHistory(historyPrefs, history)
     }
 
-    val runSearch: () -> Unit = {
-        val query = keyword.trim()
+    val runSearch: (String) -> Unit = { raw ->
+        val query = raw.trim()
         if (query.isNotEmpty()) {
             status = "搜索中…"
             selectedKey = null
@@ -420,38 +411,7 @@ fun VodPage(
                     focusable = false,
                 ),
         )
-        if (keyboardVisible) {
-            KeyboardPanel(
-                keyword = keyword,
-                onAppend = { keyword += it },
-                onBackspace = { keyword = keyword.dropLast(1) },
-                onSearch = {
-                    keyboardVisible = false
-                    restoreSearchFocusTick += 1
-                    runSearch()
-                },
-                onClose = {
-                    keyboardVisible = false
-                    restoreSearchFocusTick += 1
-                },
-            )
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
-        ) {
-            PlaybackControl(
-                id = "vod.keyboard.toggle",
-                label = if (keyboardVisible) "收起键盘" else "屏幕键盘",
-                onSelect = { keyboardVisible = !keyboardVisible },
-            )
-            Text(
-                text = "点击搜索框（按确定）后弹出屏幕键盘；聚焦不会自动弹",
-                style = MaterialTheme.typography.labelSmall,
-                color = MyTvColors.onSurfaceMuted,
-            )
-        }
-        if (!keyboardVisible && recent.isNotEmpty()) {
+        if (recent.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(MyTvSpacing.xs)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -583,12 +543,22 @@ fun VodPage(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
                 ) {
-                    SearchField(
-                        keyword = keyword,
-                        focusRequester = searchFocus,
-                        onClick = { keyboardVisible = true },
+                    SystemTextField(
+                        spec =
+                            SystemTextFieldSpec(
+                                nodeId = "vod.searchField",
+                                label = "搜索",
+                                prefix = "vod.key",
+                                variant = AiKeyboardHost.Variant.VOD,
+                                placeholder = "点击搜索影视…",
+                                hint = "按确定 / 点击后用系统输入法输入，或用 AI 搜索",
+                            ),
+                        value = keyword,
+                        onValueChange = { keyword = it },
+                        onSubmit = { runSearch(it) },
+                        modifier = Modifier.width(SEARCH_WIDTH_DP),
                     )
-                    PlaybackControl(id = "vod.search", label = "搜索", onSelect = runSearch)
+                    PlaybackControl(id = "vod.search", label = "搜索", onSelect = { runSearch(keyword) })
                     if (searchHasMore) {
                         PlaybackControl(id = "vod.more", label = "加载更多", onSelect = loadMore)
                     }
@@ -610,7 +580,7 @@ fun VodPage(
                                 label = query,
                                 onSelect = {
                                     keyword = query
-                                    runSearch()
+                                    runSearch(query)
                                 },
                             )
                         }
@@ -642,7 +612,7 @@ fun VodPage(
                             label = word,
                             onSelect = {
                                 keyword = word
-                                runSearch()
+                                runSearch(word)
                             },
                         )
                     }
@@ -783,161 +753,6 @@ fun VodPage(
                 }
             }
         }
-    }
-}
-
-/**
- * 影视搜索框：只展示关键词，聚焦时不弹任何输入法；用户按 OK / 点击后才打开屏幕键盘。
- */
-@Composable
-private fun SearchField(
-    keyword: String,
-    focusRequester: FocusRequester,
-    onClick: () -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(MyTvRadius.sm)
-    val modifier =
-        Modifier
-            .width(SEARCH_WIDTH_DP)
-            .height(SEARCH_HEIGHT_DP)
-            .focusRequester(focusRequester)
-            .clip(shape)
-            .background(if (focused) MyTvColors.surfaceElevated else MyTvColors.surface)
-            .border(
-                if (focused) MyTvFocus.ringWidth else SEARCH_BORDER,
-                if (focused) MyTvColors.focusRing else MyTvColors.surfaceElevated,
-                shape,
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
-            .padding(horizontal = MyTvSpacing.md)
-            .uiNode(
-                id = "vod.searchField",
-                role = "TEXT_FIELD",
-                text = { keyword },
-                focused = focused,
-            )
-    Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
-        Text(
-            text = keyword.ifEmpty { "点击搜索影视…" },
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (keyword.isEmpty()) MyTvColors.onSurfaceMuted else MyTvColors.onSurface,
-        )
-    }
-}
-
-@Composable
-private fun KeyboardPanel(
-    keyword: String,
-    onAppend: (String) -> Unit,
-    onBackspace: () -> Unit,
-    onSearch: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val firstKey = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { firstKey.requestFocus() }
-    }
-    Column(
-        modifier =
-            Modifier
-                .clip(RoundedCornerShape(MyTvRadius.md))
-                .background(MyTvColors.surface)
-                .padding(MyTvSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(MyTvSpacing.xs),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = if (keyword.isEmpty()) "输入关键词（英文/数字）" else keyword,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (keyword.isEmpty()) MyTvColors.onSurfaceMuted else MyTvColors.onSurface,
-            )
-            Text(
-                text = " · 遥控器方向键选择，OK 输入",
-                style = MaterialTheme.typography.labelSmall,
-                color = MyTvColors.onSurfaceMuted,
-            )
-        }
-        KEY_ROWS.forEachIndexed { rowIndex, row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.xs)) {
-                row.forEachIndexed { charIndex, char ->
-                    val modifier =
-                        if (rowIndex == 0 && charIndex == 0) {
-                            Modifier.focusRequester(firstKey).width(KEY_WIDTH_DP)
-                        } else {
-                            Modifier.width(KEY_WIDTH_DP)
-                        }
-                    KeyChip(
-                        label = char.toString(),
-                        nodeId = "vod.key.$char",
-                        onSelect = { onAppend(char.toString()) },
-                        modifier = modifier,
-                    )
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.xs)) {
-            KeyChip(
-                label = "空格",
-                nodeId = "vod.key.space",
-                onSelect = { onAppend(" ") },
-                modifier = Modifier.width(WIDE_KEY_WIDTH_DP),
-            )
-            KeyChip(
-                label = "退格",
-                nodeId = "vod.key.backspace",
-                onSelect = onBackspace,
-                modifier = Modifier.width(WIDE_KEY_WIDTH_DP),
-            )
-            KeyChip(
-                label = "搜索",
-                nodeId = "vod.key.search",
-                onSelect = onSearch,
-                modifier = Modifier.width(WIDE_KEY_WIDTH_DP),
-                accent = true,
-            )
-            KeyChip(
-                label = "关闭",
-                nodeId = "vod.key.close",
-                onSelect = onClose,
-                modifier = Modifier.width(WIDE_KEY_WIDTH_DP),
-            )
-        }
-    }
-}
-
-@Composable
-private fun KeyChip(
-    label: String,
-    nodeId: String,
-    onSelect: () -> Unit,
-    modifier: Modifier = Modifier,
-    accent: Boolean = false,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(MyTvRadius.sm)
-    val keyModifier =
-        modifier
-            .height(KEY_HEIGHT_DP)
-            .clip(shape)
-            .background(if (accent) MyTvColors.primary else MyTvColors.surfaceElevated)
-            .then(
-                if (focused) {
-                    Modifier.border(MyTvFocus.ringWidth, MyTvColors.focusRing, shape)
-                } else {
-                    Modifier
-                },
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onSelect)
-            .uiNode(id = nodeId, role = "BUTTON", text = { label }, focused = focused)
-    Box(modifier = keyModifier, contentAlignment = Alignment.Center) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (accent) MyTvColors.onSurface else MyTvColors.onSurface,
-        )
     }
 }
 
@@ -1238,15 +1053,4 @@ private fun saveHistory(
 }
 
 private val SEARCH_WIDTH_DP = 360.dp
-private val SEARCH_HEIGHT_DP = 48.dp
 private val SEARCH_BORDER = 1.dp
-private val KEY_WIDTH_DP = 64.dp
-private val WIDE_KEY_WIDTH_DP = 96.dp
-private val KEY_HEIGHT_DP = 40.dp
-private val KEY_ROWS =
-    listOf(
-        "ABCDEFGHIJ",
-        "KLMNOPQRST",
-        "UVWXYZ0123",
-        "456789",
-    )

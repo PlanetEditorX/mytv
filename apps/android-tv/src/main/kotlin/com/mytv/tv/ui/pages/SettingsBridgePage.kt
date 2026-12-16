@@ -35,6 +35,7 @@ internal fun SettingsBridgePage(
     var status by remember { mutableStateOf("") }
     var confirmReset by remember { mutableStateOf(false) }
     val backFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { backFocus.requestFocus() } }
     LaunchedEffect(confirmReset) {
         if (confirmReset) {
             delay(RESET_CONFIRM_MS)

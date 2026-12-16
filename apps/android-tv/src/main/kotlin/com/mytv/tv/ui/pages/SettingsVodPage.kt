@@ -1,13 +1,11 @@
 package com.mytv.tv.ui.pages
 
-import android.os.Handler
-import android.os.Looper
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,39 +21,20 @@ import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvSpacing
 import kotlin.concurrent.thread
 
-private data class VodEditorSpec(
-    val spec: TvKeyboard,
-    val onConfirm: (String) -> Unit,
-)
-
 /** 设置子页「影视与节目单」：TVBox 配置地址编辑 + EPG（XMLTV）源管理。 */
 @Composable
 internal fun SettingsVodPage(onBack: () -> Unit) {
     val pluginRevision = PluginHost.revision
-    val config = remember(pluginRevision) { PluginHost.pluginConfig(TVBOX_PLUGIN_ID) ?: "" }
+    var config by remember(pluginRevision) { mutableStateOf(PluginHost.pluginConfig(TVBOX_PLUGIN_ID) ?: "") }
     val configured = remember(pluginRevision) { PluginHost.configuredPlugins() }
     val epgLabel = EpgHost.sourceLabel
     val epgCount = EpgHost.guide.size
     var configStatus by remember { mutableStateOf("") }
     var epgUrl by remember { mutableStateOf(EpgHost.savedUrl() ?: "") }
     var epgStatus by remember { mutableStateOf("") }
-    var editor by remember { mutableStateOf<VodEditorSpec?>(null) }
     val backFocus = remember { FocusRequester() }
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-
-    val activeEditor = editor
-    if (activeEditor != null) {
-        BackHandler { editor = null }
-        TvKeyboardScreen(
-            spec = activeEditor.spec,
-            onDismiss = { editor = null },
-            onConfirm = { value ->
-                editor = null
-                activeEditor.onConfirm(value)
-            },
-        )
-        return
-    }
+    LaunchedEffect(Unit) { runCatching { backFocus.requestFocus() } }
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -65,7 +44,7 @@ internal fun SettingsVodPage(onBack: () -> Unit) {
         item(key = "vod.header") {
             SettingsPageHeader(
                 title = "影视与节目单",
-                subtitle = "按确定打开屏幕键盘；输入框聚焦时不会自动弹出键盘",
+                subtitle = "按确定后用系统输入法输入 TVBox / EPG 地址；AI 也可直接设置",
                 onBack = onBack,
                 backFocusRequester = backFocus,
             )
@@ -81,33 +60,40 @@ internal fun SettingsVodPage(onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (config.isEmpty()) MyTvColors.onSurfaceMuted else MyTvColors.success,
                 )
-                TvTextField(
-                    label = "TVBox 配置地址（config.json）",
+                SystemTextField(
+                    spec =
+                        SystemTextFieldSpec(
+                            nodeId = "settings.pluginConfigField",
+                            label = "TVBox 配置地址（config.json）",
+                            prefix = "settings.kb",
+                            placeholder = "http://…/config.json（留空保存即移除配置）",
+                        ),
                     value = config,
-                    nodeId = "settings.pluginConfigField",
-                    onClick = {
-                        editor =
-                            VodEditorSpec(
-                                spec =
-                                    TvKeyboard(
-                                        title = "TVBox 配置地址",
-                                        initial = config,
-                                        hint = "输入 config.json 地址；清空后保存等于移除配置",
-                                    ),
-                                onConfirm = { value ->
-                                    val trimmed = value.trim()
-                                    PluginHost.setPluginConfig(TVBOX_PLUGIN_ID, trimmed.ifEmpty { null })
-                                    configStatus = if (trimmed.isEmpty()) "已清空配置" else "已保存配置"
-                                },
-                            )
+                    onValueChange = { config = it },
+                    onSubmit = { value ->
+                        val trimmed = value.trim()
+                        PluginHost.setPluginConfig(TVBOX_PLUGIN_ID, trimmed.ifEmpty { null })
+                        config = trimmed
+                        configStatus = if (trimmed.isEmpty()) "已清空配置" else "已保存配置"
                     },
                 )
                 SettingsButtonRow {
+                    SettingsButton(
+                        label = "保存配置",
+                        nodeId = "settings.config.save",
+                        onClick = {
+                            val trimmed = config.trim()
+                            PluginHost.setPluginConfig(TVBOX_PLUGIN_ID, trimmed.ifEmpty { null })
+                            configStatus = if (trimmed.isEmpty()) "已清空配置" else "已保存配置"
+                        },
+                        tone = SettingsTone.ACCENT,
+                    )
                     SettingsButton(
                         label = "清空配置",
                         nodeId = "settings.config.clear",
                         onClick = {
                             PluginHost.setPluginConfig(TVBOX_PLUGIN_ID, null)
+                            config = ""
                             configStatus = "已清空配置"
                         },
                         tone = SettingsTone.DANGER,
@@ -156,42 +142,59 @@ internal fun SettingsVodPage(onBack: () -> Unit) {
                             focusable = false,
                         ),
                 )
-                TvTextField(
-                    label = "EPG 地址（XMLTV）",
+                SystemTextField(
+                    spec =
+                        SystemTextFieldSpec(
+                            nodeId = "settings.epgField",
+                            label = "EPG 地址（XMLTV）",
+                            prefix = "settings.kb",
+                            placeholder = "http://…/epg.xml",
+                        ),
                     value = epgUrl,
-                    nodeId = "settings.epgField",
-                    onClick = {
-                        editor =
-                            VodEditorSpec(
-                                spec =
-                                    TvKeyboard(
-                                        title = "EPG 地址（XMLTV）",
-                                        initial = epgUrl,
-                                        hint = "输入 XMLTV 地址，确定后立即下载并解析节目单",
-                                    ),
-                                onConfirm = { value ->
-                                    val url = value.trim()
-                                    if (url.isEmpty()) {
-                                        epgStatus = "请输入 EPG（XMLTV）地址"
-                                    } else {
-                                        epgUrl = url
-                                        epgStatus = "正在加载节目单…"
-                                        thread(name = "settings-epg") {
-                                            val result = runCatching { EpgHost.refresh(url) }
-                                            mainHandler.post {
-                                                epgStatus =
-                                                    result.fold(
-                                                        { count -> "已加载 $count 条节目" },
-                                                        { error -> "加载失败：${error.message ?: "未知错误"}" },
-                                                    )
-                                            }
-                                        }
-                                    }
-                                },
-                            )
+                    onValueChange = { epgUrl = it },
+                    onSubmit = { value ->
+                        val url = value.trim()
+                        if (url.isEmpty()) {
+                            epgStatus = "请输入 EPG（XMLTV）地址"
+                        } else {
+                            epgStatus = "正在加载节目单…"
+                            thread(name = "settings-epg") {
+                                val result = runCatching { EpgHost.refresh(url) }
+                                mainHandler.post {
+                                    epgStatus =
+                                        result.fold(
+                                            { count -> "已加载 $count 条节目" },
+                                            { error -> "加载失败：${error.message ?: "未知错误"}" },
+                                        )
+                                }
+                            }
+                        }
                     },
                 )
                 SettingsButtonRow {
+                    SettingsButton(
+                        label = "保存并加载",
+                        nodeId = "settings.epg.save",
+                        onClick = {
+                            val url = epgUrl.trim()
+                            if (url.isEmpty()) {
+                                epgStatus = "请输入 EPG（XMLTV）地址"
+                            } else {
+                                epgStatus = "正在加载节目单…"
+                                thread(name = "settings-epg") {
+                                    val result = runCatching { EpgHost.refresh(url) }
+                                    mainHandler.post {
+                                        epgStatus =
+                                            result.fold(
+                                                { count -> "已加载 $count 条节目" },
+                                                { error -> "加载失败：${error.message ?: "未知错误"}" },
+                                            )
+                                    }
+                                }
+                            }
+                        },
+                        tone = SettingsTone.ACCENT,
+                    )
                     SettingsButton(
                         label = "清除节目单",
                         nodeId = "settings.epg.clear",

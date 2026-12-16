@@ -24,6 +24,9 @@ enum class ActionName {
     @SerialName("text")
     TEXT,
 
+    @SerialName("aiKeyboard")
+    AI_KEYBOARD,
+
     @SerialName("play")
     PLAY,
 
