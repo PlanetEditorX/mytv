@@ -19,6 +19,8 @@ data class LiveChannelSummary(
 
 data class LiveUiState(
     val channels: List<LiveChannelSummary> = emptyList(),
+    val showingAllChannels: Boolean = false,
+    val totalChannelCount: Int = 0,
     val selectedChannelId: String? = null,
     val selectedChannelName: String? = null,
     val lineId: String? = null,
@@ -96,13 +98,38 @@ class LiveSession(
         )
     }
 
-    fun load(channels: List<Channel>) {
+    fun load(
+        channels: List<Channel>,
+        showingAllChannels: Boolean = uiState.showingAllChannels,
+        totalChannelCount: Int = channels.size,
+    ) {
         this.channels = channels
         currentChannel = null
         resetFailover()
         uiState =
             LiveUiState(
                 channels = channels.map { LiveChannelSummary(it.id.value, it.name, it.group, it.lines.size) },
+                showingAllChannels = showingAllChannels,
+                totalChannelCount = totalChannelCount,
+            )
+        notifyChanged()
+    }
+
+    /**
+     * 只更新频道范围（全部频道 ↔ 默认央视/卫视），保留当前播放/选中状态。
+     * 用于本地切换范围，不重新联网也不打断正在播放的频道。
+     */
+    fun updateChannelScope(
+        channels: List<Channel>,
+        showingAllChannels: Boolean,
+        totalChannelCount: Int,
+    ) {
+        this.channels = channels
+        uiState =
+            uiState.copy(
+                channels = channels.map { LiveChannelSummary(it.id.value, it.name, it.group, it.lines.size) },
+                showingAllChannels = showingAllChannels,
+                totalChannelCount = totalChannelCount,
             )
         notifyChanged()
     }

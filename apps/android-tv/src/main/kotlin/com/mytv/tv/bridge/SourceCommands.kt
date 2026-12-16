@@ -10,7 +10,45 @@ import com.mytv.tv.source.SourceRepository
 class SourceCommands(
     private val sourceRepository: SourceRepository,
     private val applyChannels: (List<Channel>) -> Unit,
+    private val applyScope: (List<Channel>, Boolean, Int) -> Unit = { _, _, _ -> },
 ) {
+    /** 切换频道范围：rawAll=true 显示全部频道，false 仅央视/卫视（默认）；不重新联网。 */
+    fun setScope(
+        rawAll: String?,
+        startedAt: Long,
+    ): BridgeResponse {
+        if (rawAll == null) {
+            return scopeError(startedAt, "E_BAD_REQUEST", "missing args.all")
+        }
+        val all =
+            rawAll.toBooleanStrictOrNull()
+                ?: return scopeError(startedAt, "E_BAD_REQUEST", "args.all must be true/false")
+        val channels = sourceRepository.scope.applyShowingAll(all)
+        if (channels.isEmpty()) {
+            return scopeError(startedAt, "E_NO_LINE_AVAILABLE", "channel list not loaded")
+        }
+        val total = sourceRepository.scope.allChannelCount
+        applyScope(channels, all, total)
+        val took = System.currentTimeMillis() - startedAt
+        return BridgeResponse.json(
+            """{"ok":true,"tookMs":$took,"showingAllChannels":$all,""" +
+                """"channelCount":${channels.size},"totalChannelCount":$total}""",
+        )
+    }
+
+    private fun scopeError(
+        startedAt: Long,
+        code: String,
+        message: String,
+    ): BridgeResponse {
+        val took = System.currentTimeMillis() - startedAt
+        val revision = com.mytv.tv.ui.UiRegistry.snapshot().first
+        val error = """{"code":"$code","message":"${BridgeJson.escape(message)}"}"""
+        return BridgeResponse.json(
+            """{"id":null,"ok":false,"tookMs":$took,"stateRevision":$revision,"error":$error}""",
+        )
+    }
+
     /** 抓取并聚合多个源；成功后持久化并回调上屏。单个源失败由 repository 兜底。 */
     fun apply(urls: List<String>) {
         val channels = sourceRepository.loadChannels(urls)

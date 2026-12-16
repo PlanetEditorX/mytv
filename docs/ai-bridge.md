@@ -97,6 +97,12 @@ curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <t
 # 单个源仍可用 setSource；清空用 resetSource
 # 之后 /v1/state 会多出 "sources":["http://192.168.1.190:18080/a.m3u", ...]（已脱敏）
 
+# 4.1.1) 频道范围：默认仅央视/卫视；all=true 显示全部频道（本地重算，不重连、不断播）
+curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
+  -H 'content-type: application/json' -d '{"action":"setChannelScope","args":{"all":true}}'
+# 返回 showingAllChannels / channelCount（可见）/ totalChannelCount（完整列表，真机 667）
+# /v1/state 同步暴露 showingAllChannels、totalChannelCount；直播页按钮节点 live.channelScope 等效
+
 # 4.2) 影视：跨插件搜索 / 指定插件与线路播放（state.vod 可见 pluginId/itemId/line）
 curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
   -H 'content-type: application/json' -d '{"action":"vodSearch","args":{"keyword":"matrix","page":1}}'

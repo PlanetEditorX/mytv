@@ -25,6 +25,9 @@ class SourceRepository(
 
     private val alias: Map<String, List<String>> by lazy { loadAlias() }
 
+    /** 频道展示范围（默认仅央视/卫视，可切换全部频道）。 */
+    val scope = ChannelScope(prefs)
+
     fun savedSourceUrl(): String? = prefs.getString(KEY_URL, null)?.takeIf { it.isNotBlank() }
 
     /** 已保存的远程源列表；旧版本只有单个 `sourceUrl` 时自动升级成单元素列表 */
@@ -97,8 +100,7 @@ class SourceRepository(
                 .getOrNull()
                 ?.let { PlaylistParser.parse(it) }
                 .orEmpty()
-                .filter { it.group == DEBUG_GROUP }
-        return defaultSubset(remote) + demo
+        return scope.remember(remote + demo)
     }
 
     /**
@@ -136,18 +138,16 @@ class SourceRepository(
             }
         val demoChannels = demo?.let { PlaylistParser.parse(it) }.orEmpty()
         val channels =
-            (defaultSubset(parsed) + demoChannels.filter { it.group == DEBUG_GROUP })
+            (parsed + demoChannels.filter { it.group == DEBUG_GROUP })
                 .mapNotNull { channel ->
                     val lines = channel.lines.filterNot { line -> isExpired(line.url) }
                     if (lines.isEmpty()) null else channel.copy(lines = lines)
                 }
-        val base = channels.ifEmpty { defaultSubset(loadBuiltIn()) }
-        return base.filterNot { isUltraHd(it.name) } + base.filter { isUltraHd(it.name) }
+        if (channels.isEmpty()) {
+            return loadBuiltIn()
+        }
+        return scope.remember(channels)
     }
-
-    /** 默认只保留央视/卫视；其它 600+ 频道不进入启动列表（与 mytv-node 聚合策略一致）。 */
-    private fun defaultSubset(channels: List<Channel>): List<Channel> =
-        channels.filter { channel -> channel.group in DEFAULT_GROUPS }
 
     private val probe = ChannelProbe(prefs) { url, timeout -> fetchText(url, timeout) }
 
@@ -158,9 +158,6 @@ class SourceRepository(
         val raw = EXPIRE_PARAM.find(url)?.groupValues?.get(1)?.toLongOrNull() ?: return false
         return raw * MILLIS_PER_SECOND < System.currentTimeMillis()
     }
-
-    /** 4K/2160 频道排到最后：部分 TV 盒子解码不了 HEVC 4K，避免默认第一个就报错。 */
-    private fun isUltraHd(name: String): Boolean = name.contains("4K", ignoreCase = true) || name.contains("2160")
 
     private fun fetchRemotePlaylist(source: RemoteSource): String? {
         var fetched: String? = null
@@ -215,7 +212,7 @@ class SourceRepository(
         val processor = AggregateChannelProcessor(ChannelAliasCatalog.normalizer(alias))
         val sources = urls.mapIndexedNotNull { index, url -> fetchSource(url, index) }
         check(sources.isNotEmpty()) { "all ${urls.size} sources failed" }
-        return processor.merge(sources, selectedChannels = null)
+        return scope.remember(processor.merge(sources, selectedChannels = null))
     }
 
     /** 阻塞下载并解析，调用方负责放到后台线程。8 秒超时。 */
@@ -344,7 +341,6 @@ class SourceRepository(
         private const val DEFAULTS_ASSET = "default-sources.json"
         private const val REMOTE_TIMEOUT_MS = 4_000
         private const val REMOTE_TOTAL_TIMEOUT_SEC = 12L
-        private val DEFAULT_GROUPS = setOf("央视频道", "卫视频道")
         private const val DEBUG_GROUP = "调试"
         private const val GH_RAW = "https://raw.githubusercontent.com/"
         private const val GHFAST = "https://ghfast.top/"

@@ -50,6 +50,7 @@ fun LivePage(
     controller: LiveController,
     state: LiveUiState,
     player: ExoLivePlayer,
+    onToggleChannelScope: () -> Unit = {},
 ) {
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -81,8 +82,16 @@ fun LivePage(
                 text = channelSummary(state),
                 style = MaterialTheme.typography.labelMedium,
                 color = MyTvColors.onSurfaceMuted,
-                modifier = Modifier.padding(top = MyTvSpacing.xs, bottom = MyTvSpacing.lg),
+                modifier = Modifier.padding(top = MyTvSpacing.xs, bottom = MyTvSpacing.sm),
             )
+            if (state.totalChannelCount > 0) {
+                ScopeToggle(
+                    showingAll = state.showingAllChannels,
+                    shownCount = state.channels.size,
+                    total = state.totalChannelCount,
+                    onToggle = onToggleChannelScope,
+                )
+            }
             val grouped = state.channels.groupBy { it.group ?: "其他" }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
                 grouped.forEach { (groupName, channels) ->
@@ -120,6 +129,48 @@ fun LivePage(
             }
         }
     }
+}
+
+@Composable
+private fun ScopeToggle(
+    showingAll: Boolean,
+    shownCount: Int,
+    total: Int,
+    onToggle: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(MyTvRadius.sm)
+    val label =
+        if (showingAll) {
+            "仅看央视/卫视（显示 $shownCount / 共 $total）"
+        } else {
+            "全部频道（共 $total）"
+        }
+    val modifier =
+        Modifier
+            .padding(bottom = MyTvSpacing.md)
+            .clip(shape)
+            .background(if (focused) MyTvColors.surfaceElevated else MyTvColors.surface)
+            .border(
+                if (focused) MyTvFocus.ringWidth else 1.dp,
+                if (focused) MyTvColors.focusRing else MyTvColors.surfaceElevated,
+                shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onToggle)
+            .uiNode(
+                id = "live.channelScope",
+                role = "BUTTON",
+                text = { label },
+                focused = focused,
+            )
+            .padding(horizontal = MyTvSpacing.md, vertical = MyTvSpacing.sm)
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = MyTvColors.onSurface,
+        modifier = modifier,
+    )
 }
 
 @Composable

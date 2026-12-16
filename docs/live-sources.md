@@ -37,6 +37,13 @@
 其余 600+ 频道（地方、港澳台、影视、体育等）**默认不进入启动列表**。
 真机合并后 `channelCount = 48`。
 
+### 全部频道开关（2026-12-16）
+
+- 直播页标题下方按钮（语义节点 `live.channelScope`）：默认显示「全部频道（共 667）」，点一下切到全部 667 个频道（按分组展示）；再次点击回到「仅看央视/卫视」。
+- 选择持久化在 `mytv_source/showAllChannels`，重启保持；切换只从最近一次拉取的完整列表本地重算，不重新联网，也不打断当前播放（`LiveSession.updateChannelScope` 保留选中频道与线路）。
+- AI Bridge：`POST /v1/actions {"action":"setChannelScope","args":{"all":true|false}}`；`/v1/state` 增加 `showingAllChannels`、`totalChannelCount`（`channelCount` 仍为当前可见数量）。
+- 真机（192.168.1.11）：默认 `channelCount=48 / totalChannelCount=667 / showingAllChannels=false`；点按钮后 `channelCount=667`，正在播的 CCTV13 保持 `STABLE 1920x1080`、position 3670→9690 连续递增；`setChannelScope all=false` 回到 48；重启后保持上次选择。
+
 ## 启动预检
 
 启动加载后后台探测前 24 个频道（每频道最多 2 条线路，2.5s 超时，6 并发）：

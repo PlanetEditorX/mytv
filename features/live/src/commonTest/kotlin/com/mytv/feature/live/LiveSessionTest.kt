@@ -380,4 +380,32 @@ class LiveSessionTest {
         assertEquals("c1", event.channelId)
         assertEquals("play_rate_limit", event.cause)
     }
+
+    @Test
+    fun updateChannelScopeKeepsSelectedChannelAndLine() {
+        val session = session()
+        session.load(
+            listOf(channel("c1", "C1", listOf("l1"))),
+            showingAllChannels = false,
+            totalChannelCount = 50,
+        )
+        assertFalse(session.state.showingAllChannels)
+        assertEquals(1, session.state.channels.size)
+        assertEquals(50, session.state.totalChannelCount)
+
+        session.selectChannel("c1", nowMs = 0)
+        session.updateChannelScope(
+            channels =
+                listOf(
+                    channel("c1", "C1", listOf("l1")),
+                    channel("c2", "C2", listOf("l2")),
+                ),
+            showingAllChannels = true,
+            totalChannelCount = 50,
+        )
+        assertTrue(session.state.showingAllChannels)
+        assertEquals(2, session.state.channels.size)
+        assertEquals("c1", session.state.selectedChannelId)
+        assertEquals("l1", session.currentLineId)
+    }
 }

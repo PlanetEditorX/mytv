@@ -36,6 +36,7 @@ fun AppShell(
     player: ExoLivePlayer,
     bridge: BridgeController,
     sourceDescription: String,
+    onToggleChannelScope: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var section by remember { mutableStateOf(NavSection.LIVE) }
@@ -66,7 +67,13 @@ fun AppShell(
         val contentModifier = Modifier.fillMaxSize().padding(MyTvLayout.safeArea)
         Box(modifier = contentModifier.semantics { contentDescription = "content.${section.id}" }) {
             when (section) {
-                NavSection.LIVE -> LivePage(controller = controller, state = liveState, player = player)
+                NavSection.LIVE ->
+                    LivePage(
+                        controller = controller,
+                        state = liveState,
+                        player = player,
+                        onToggleChannelScope = onToggleChannelScope,
+                    )
                 NavSection.VOD -> VodPage(controller = vodController, player = player)
                 NavSection.PLUGINS -> PluginsPage()
                 NavSection.SETTINGS -> SettingsPage(bridge = bridge, sourceDescription = sourceDescription)

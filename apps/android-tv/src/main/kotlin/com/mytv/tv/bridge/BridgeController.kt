@@ -44,12 +44,22 @@ class BridgeController(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val json = Json { ignoreUnknownKeys = true }
     private val sourceCommands =
-        SourceCommands(sourceRepository) { channels ->
-            onMain {
-                controller.reset()
-                session.load(channels)
-            }
-        }
+        SourceCommands(
+            sourceRepository = sourceRepository,
+            applyChannels = { channels ->
+                onMain {
+                    controller.reset()
+                    session.load(
+                        channels,
+                        showingAllChannels = sourceRepository.scope.isShowingAll(),
+                        totalChannelCount = sourceRepository.scope.allChannelCount,
+                    )
+                }
+            },
+            applyScope = { channels, showingAll, total ->
+                onMain { session.updateChannelScope(channels, showingAll, total) }
+            },
+        )
     private val diagnostics =
         BridgeDiagnostics(activity, session, ::stateJson, ::uiTreeJson, ::encode, sourceCommands::describe)
     private val marketActions = MarketActions()
@@ -184,6 +194,7 @@ class BridgeController(
             "setSource" -> doSetSource(args, startedAt)
             "setSources" -> doSetSources(args, startedAt)
             "resetSource" -> doResetSource(startedAt)
+            "setChannelScope" -> sourceCommands.setScope(args.arg("all"), startedAt)
             "installPlugin" -> doInstallPlugin(args, startedAt)
             "marketIndex" -> marketActions.index(args, startedAt)
             "marketInstall" -> marketActions.install(args, startedAt)
@@ -552,6 +563,8 @@ class BridgeController(
             append("{\"schemaVersion\":1,\"ts\":${System.currentTimeMillis()}")
             append(",\"revision\":$revision")
             append(",\"channelCount\":${session.state.channels.size}")
+            append(",\"showingAllChannels\":${state.showingAllChannels}")
+            append(",\"totalChannelCount\":${state.totalChannelCount}")
             append(",\"app\":{\"version\":$version,\"buildType\":\"debug\",\"buildId\":\"dev\"}")
             append(",\"device\":{\"model\":${BridgeJson.str(Build.MODEL)}")
             append(",\"sdkInt\":${Build.VERSION.SDK_INT},\"abi\":${BridgeJson.str(abi)}")

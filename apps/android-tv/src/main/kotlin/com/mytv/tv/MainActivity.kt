@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
                     player = player,
                     bridge = bridge,
                     sourceDescription = sourceRepository.describeSource(),
+                    onToggleChannelScope = ::toggleChannelScope,
                     modifier = Modifier.fillMaxSize().background(MyTvColors.background),
                 )
             }
@@ -90,7 +91,13 @@ class MainActivity : ComponentActivity() {
                     runCatching { sourceRepository.loadBuiltIn() }.getOrDefault(emptyList())
                 }
             if (channels.isNotEmpty()) {
-                runOnUiThread { session.load(channels) }
+                runOnUiThread {
+                    session.load(
+                        channels,
+                        sourceRepository.scope.isShowingAll(),
+                        sourceRepository.scope.allChannelCount,
+                    )
+                }
                 thread(name = "channel-probe") {
                     val reordered =
                         runCatching { sourceRepository.probeAndReorder(channels) }
@@ -98,13 +105,30 @@ class MainActivity : ComponentActivity() {
                     if (reordered != channels) {
                         runOnUiThread {
                             if (session.state.selectedChannelId == null) {
-                                session.load(reordered)
+                                session.load(
+                                    reordered,
+                                    sourceRepository.scope.isShowingAll(),
+                                    sourceRepository.scope.allChannelCount,
+                                )
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    /** 本地切换“全部频道 / 仅央视卫视”，不重新联网，也不打断正在播放的频道。 */
+    private fun toggleChannelScope() {
+        val channels = sourceRepository.scope.toggleShowAll()
+        if (channels.isEmpty()) {
+            return
+        }
+        session.updateChannelScope(
+            channels = channels,
+            showingAllChannels = sourceRepository.scope.isShowingAll(),
+            totalChannelCount = sourceRepository.scope.allChannelCount,
+        )
     }
 
     /** 网络恢复时立即让监督器重试当前线路，避免只能等退避（尤其单线路频道）。 */
