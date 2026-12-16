@@ -89,6 +89,18 @@ class MainActivity : ComponentActivity() {
                 }
             if (channels.isNotEmpty()) {
                 runOnUiThread { session.load(channels) }
+                thread(name = "channel-probe") {
+                    val reordered =
+                        runCatching { sourceRepository.probeAndReorder(channels) }
+                            .getOrDefault(channels)
+                    if (reordered != channels) {
+                        runOnUiThread {
+                            if (session.state.selectedChannelId == null) {
+                                session.load(reordered)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -84,14 +84,21 @@ class SourceRepository(
 
     fun loadBuiltIn(): List<Channel> {
         val bodies =
-            BUILT_IN_ASSETS.mapNotNull { asset ->
+            SNAPSHOT_ASSETS.mapNotNull { asset ->
                 runCatching {
                     context.assets.open(asset).bufferedReader().use { it.readText() }
                 }.getOrNull()?.lineSequence()
                     ?.filterNot { it.trim().equals("#EXTM3U", ignoreCase = true) }
                     ?.joinToString("\n")
             }
-        return PlaylistParser.parse("#EXTM3U\n" + bodies.joinToString("\n"))
+        val remote = PlaylistParser.parse("#EXTM3U\n" + bodies.joinToString("\n"))
+        val demo =
+            runCatching { context.assets.open("demo.m3u").bufferedReader().use { it.readText() } }
+                .getOrNull()
+                ?.let { PlaylistParser.parse(it) }
+                .orEmpty()
+                .filter { it.group == DEBUG_GROUP }
+        return defaultSubset(remote) + demo
     }
 
     /**
@@ -114,29 +121,37 @@ class SourceRepository(
             }
         val demo =
             runCatching { context.assets.open("demo.m3u").bufferedReader().use { it.readText() } }.getOrNull()
-        val allBodies = bodies + listOfNotNull(demo)
         val parsed =
-            if (allBodies.isEmpty()) {
+            if (bodies.isEmpty()) {
                 emptyList()
             } else {
                 PlaylistParser.parse(
                     "#EXTM3U\n" +
-                        allBodies.joinToString("\n") { body ->
+                        bodies.joinToString("\n") { body ->
                             body.lineSequence()
                                 .filterNot { it.trim().equals("#EXTM3U", ignoreCase = true) }
                                 .joinToString("\n")
                         },
                 )
             }
+        val demoChannels = demo?.let { PlaylistParser.parse(it) }.orEmpty()
         val channels =
-            parsed
-                .ifEmpty { loadBuiltIn() }
+            (defaultSubset(parsed) + demoChannels.filter { it.group == DEBUG_GROUP })
                 .mapNotNull { channel ->
                     val lines = channel.lines.filterNot { line -> isExpired(line.url) }
                     if (lines.isEmpty()) null else channel.copy(lines = lines)
                 }
-        return channels.filterNot { isUltraHd(it.name) } + channels.filter { isUltraHd(it.name) }
+        val base = channels.ifEmpty { defaultSubset(loadBuiltIn()) }
+        return base.filterNot { isUltraHd(it.name) } + base.filter { isUltraHd(it.name) }
     }
+
+    /** 默认只保留央视/卫视；其它 600+ 频道不进入启动列表（与 mytv-node 聚合策略一致）。 */
+    private fun defaultSubset(channels: List<Channel>): List<Channel> =
+        channels.filter { channel -> channel.group in DEFAULT_GROUPS }
+
+    private val probe = ChannelProbe(prefs) { url, timeout -> fetchText(url, timeout) }
+
+    fun probeAndReorder(channels: List<Channel>): List<Channel> = probe.probeAndReorder(channels)
 
     /** 丢弃带 expire=<秒级时间戳> 且已过期的线路；频道没有任何可用线路时整条移除。 */
     private fun isExpired(url: String): Boolean {
@@ -301,7 +316,7 @@ class SourceRepository(
 
     companion object {
         private const val TAG = "MYTV_SOURCE"
-        private val BUILT_IN_ASSETS = listOf("builtin-iptv.m3u", "builtin-overseas.m3u", "demo.m3u")
+        private val SNAPSHOT_ASSETS = listOf("builtin-iptv.m3u", "builtin-overseas.m3u")
         private val REMOTE_SOURCES =
             listOf(
                 RemoteSource(
@@ -329,13 +344,15 @@ class SourceRepository(
         private const val DEFAULTS_ASSET = "default-sources.json"
         private const val REMOTE_TIMEOUT_MS = 4_000
         private const val REMOTE_TOTAL_TIMEOUT_SEC = 12L
+        private val DEFAULT_GROUPS = setOf("央视频道", "卫视频道")
+        private const val DEBUG_GROUP = "调试"
         private const val GH_RAW = "https://raw.githubusercontent.com/"
         private const val GHFAST = "https://ghfast.top/"
         private const val GH_PROXY = "https://gh-proxy.com/"
         private const val JSDELIVR_GH = "https://gcore.jsdelivr.net/gh/"
         private val EXPIRE_PARAM = Regex("[?&]expire=(\\d+)")
         private const val MILLIS_PER_SECOND = 1_000L
-        const val BUILT_IN_LABEL: String = "内置直播源（在线 IPTV/海外/网络分享）"
+        const val BUILT_IN_LABEL: String = "内置直播源（央视/卫视 + 调试）"
         private const val KEY_URL = "sourceUrl"
         private const val KEY_URLS = "sourceUrls"
         private const val TIMEOUT_MS = 8_000
