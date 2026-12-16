@@ -79,6 +79,9 @@ class LiveController(
         player.resume()
     }
 
+    /** 当前是否有直播播放会话（离屏暂停/回前台恢复用）。 */
+    fun isActive(): Boolean = active
+
     /** 换源时清空当前播放与重试调度。 */
     fun reset() {
         cancelRetry()

@@ -33,6 +33,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var vodController: VodController
     private lateinit var sourceRepository: SourceRepository
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var pausedLiveByLifecycle = false
+    private var pausedVodByLifecycle = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -120,6 +122,35 @@ class MainActivity : ComponentActivity() {
             }
         runCatching { manager.registerDefaultNetworkCallback(callback) }
         networkCallback = callback
+    }
+
+    /** 退到后台先暂停正在播的直播/影视，回前台只恢复由生命周期暂停的那一路。 */
+    override fun onStop() {
+        super.onStop()
+        if (::controller.isInitialized) {
+            pausedLiveByLifecycle = controller.isActive()
+            if (pausedLiveByLifecycle) {
+                controller.pause()
+            }
+            pausedVodByLifecycle = vodController.isActive() && vodController.state.playing
+            if (pausedVodByLifecycle) {
+                vodController.togglePause()
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::controller.isInitialized) {
+            if (pausedLiveByLifecycle) {
+                controller.resume()
+                pausedLiveByLifecycle = false
+            }
+            if (pausedVodByLifecycle) {
+                vodController.togglePause()
+                pausedVodByLifecycle = false
+            }
+        }
     }
 
     override fun onDestroy() {

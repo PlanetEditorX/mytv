@@ -90,6 +90,8 @@
 
 - `ExoLivePlayer` 的 `DefaultMediaSourceFactory` 改为挂 `DefaultDataSource.Factory(DefaultHttpDataSource.Factory)`：UA `okhttp`、连接/读取超时 15s、`setAllowCrossProtocolRedirects(true)`、`setKeepPostFor302Redirects(true)`（对齐旧 `Media3VideoPlayer.getDataSourceFactory`）。
 - 播放错误分类（部分移植旧版）：`ERROR_CODE_BEHIND_LIVE_WINDOW` 原地 `seekToDefaultPosition()+prepare()` 自愈不报错；`ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED` 按 HLS（`MimeTypes.APPLICATION_M3U8`）显式重试一次，专门处理无后缀/302 到清单的地址；仍失败才把错误字符串上报监督器换线。渲染器开启 `setEnableDecoderFallback(true)`（硬件解码器初始化失败时回退备选解码器）。
+- 生命周期：`MainActivity.onStop` 暂停正在播的直播/影视，`onStart` 只恢复由生命周期暂停的那一路（`LiveController.isActive()` / `vodController.state.playing`）。
+- 帧心跳：`ExoLivePlayer` 用 `AnalyticsListener.onVideoFrameProcessingOffset` 记录最近解码帧时间，`PlaybackFacts.frameAgeMs` 交给看门狗，8s 无新帧 → `WatchdogReason.FRAME_STALLED`（事件 cause `frame_stalled`）。
 - `LiveController.allowPlay()` 触顶后不再静默停播：停画面并延迟到窗口结束再 `session.retry()`，发 `live.rate_limit`。
 - `resetSource` 改为 `SourceRepository.loadRemoteBuiltIn()`：回到在线内置源（失败自动缓存/assets），不再只加载 3 频道离线快照。
 - `/v1/state.live` 新增 `lineId`（真实当前线路，如 `cctv13#0`）与 `autoHops`（本轮自动跳台次数）；schema 同步放宽 `lineId` 可空、新增可选 `autoHops`。
@@ -98,6 +100,9 @@
 |---|---|
 | 重启后 `state.live.lineId` / `autoHops` | CCTV13：`lineId=cctv13#0`、`autoHops=0`、`lineIndex=1/1` |
 | 新版数据源下 CCTV13 | `STABLE`、`1920x1080`、position 1330→11758 连续递增、无错误 |
+| 帧心跳看门狗（CCTV13 连续 13.5s） | 无 `live.watchdog.trigger`、无 `frame_stalled` 误报，position 667→17590 |
+| 离屏暂停 / 回前台 | **未验证**：实机按 HOME 时盒子固件 `sgq` 直接 `Force stopping com.mytv.app`（logcat：`kill process***com.mytv.app`），无法观察 `onStop/onStart`；重新启动后前台 CCTV13 播放正常 |
+| 错误分类 / HLS 容器回退 | **未构造实机场景**（需无后缀或 302 到 m3u8 的上游地址）；代码路径随 `build detekt ktlintCheck` 通过，CCTV13 正常路径无误触发 |
 | `setSource` 自定义源 → `resetSource` | 自定义源 `channelCount=5` → `resetSource` 297ms 后 `channelCount=48`、sources 回到内置标签（无需重启） |
 | 播放失败自动跳台状态 | `cctv17` 无可用线路后自动跳到 `cctv文化精品`，`state.live.autoHops=1` |
 | 注意 | 上游源本身仍不稳定：cctv15/cctv16 可短暂 `STABLE 1920x1080` 后 position 归零并报 `E_NO_LINE_AVAILABLE`；cctv17 约 8s 无首帧被看门狗判定失败，随后自动跳到 `cctv文化精品` |
