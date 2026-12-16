@@ -11,6 +11,9 @@ object AggregatePresets {
     const val GROUP_SATELLITE: String = "卫视"
     const val GROUP_OTHER: String = "其他"
 
+    /** 调试频道（demo 探测流）沿用原分组名，不参与 央视/卫视/其他 重建 */
+    const val GROUP_DEBUG: String = "调试"
+
     /** 固定分组顺序：央视 → 卫视 → 其他 */
     val GROUP_ORDER: List<String> = listOf(GROUP_CCTV, GROUP_SATELLITE, GROUP_OTHER)
 

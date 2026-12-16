@@ -4,6 +4,8 @@ import com.mytv.core.model.Channel
 import com.mytv.core.model.ChannelId
 import com.mytv.core.model.Line
 import com.mytv.core.model.LineId
+import com.mytv.core.model.Resolution
+import com.mytv.core.model.StreamProtocol
 
 /**
  * 聚合模式的频道合并与分组重建（移植自旧项目 AggregateChannelProcessor，去掉 Android 依赖）。
@@ -92,9 +94,21 @@ class AggregateChannelProcessor(
         val key: String,
         val name: String,
     ) {
-        private val lines = mutableListOf<Line>()
+        private data class Draft(
+            val url: String,
+            val sourceId: String?,
+            val sourcePriority: Int,
+            val protocol: StreamProtocol,
+            val resolution: Resolution?,
+            val bitrateKbps: Int?,
+            val headers: Map<String, String>,
+            val order: Int,
+        )
+
+        private val drafts = mutableListOf<Draft>()
         private val urls = mutableSetOf<String>()
         private var logoUrl: String? = null
+        private var debugGroup: Boolean = false
 
         fun add(
             channel: Channel,
@@ -104,35 +118,58 @@ class AggregateChannelProcessor(
             if (logoUrl == null) {
                 logoUrl = channel.logoUrl
             }
+            if (channel.group == AggregatePresets.GROUP_DEBUG) {
+                debugGroup = true
+            }
+            val nameResolution = ChannelQuality.resolutionOf(channel.name)
             channel.lines.forEach { line ->
                 if (line.url.isBlank() || !urls.add(line.url)) {
                     return@forEach
                 }
-                lines +=
-                    Line(
-                        id = LineId("$key#${lines.size}"),
-                        channelId = ChannelId(key),
+                drafts +=
+                    Draft(
                         url = line.url,
-                        protocol = line.protocol,
                         sourceId = line.sourceId ?: sourceName,
                         sourcePriority = line.sourcePriority.takeIf { it != 0 } ?: sourceIndex,
-                        resolution = line.resolution,
+                        protocol = line.protocol,
+                        // 4K/高清写在线路名里，解析器没带出来时按频道名补一次
+                        resolution = line.resolution ?: nameResolution,
                         bitrateKbps = line.bitrateKbps,
                         headers = line.headers,
+                        order = drafts.size,
                     )
             }
         }
 
-        fun hasLines(): Boolean = lines.isNotEmpty()
+        fun hasLines(): Boolean = drafts.isNotEmpty()
 
-        fun toChannel(): Channel =
-            Channel(
+        fun toChannel(): Channel {
+            val lines =
+                drafts
+                    // 画质优先：4K/UHD 排前，解不了时监督器自动落到普通分辨率
+                    .sortedWith(compareByDescending<Draft> { ChannelQuality.rankOf(it.resolution) }.thenBy { it.order })
+                    .mapIndexed { index, draft ->
+                        Line(
+                            id = LineId("$key#$index"),
+                            channelId = ChannelId(key),
+                            url = draft.url,
+                            protocol = draft.protocol,
+                            sourceId = draft.sourceId,
+                            sourcePriority = draft.sourcePriority,
+                            resolution = draft.resolution,
+                            bitrateKbps = draft.bitrateKbps,
+                            headers = draft.headers,
+                        )
+                    }
+            return Channel(
                 id = ChannelId(key),
                 name = name,
                 logoUrl = logoUrl,
-                group = AggregatePresets.groupOf(key),
-                lines = lines.toList(),
+                // 调试频道（demo 探测流）保持原分组，其余重建成 央视/卫视/其他
+                group = if (debugGroup) AggregatePresets.GROUP_DEBUG else AggregatePresets.groupOf(key),
+                lines = lines,
             )
+        }
     }
 
     private companion object {

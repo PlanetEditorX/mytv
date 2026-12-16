@@ -28,6 +28,8 @@ class SourceRepository(
 
     private val alias: Map<String, List<String>> by lazy { loadAlias() }
 
+    private val aggregator: SourceAggregator by lazy { SourceAggregator(alias) }
+
     /** 变更计数：源启停/排序/探活后自增，供设置页刷新。 */
     var revision: Int by mutableStateOf(0)
         private set
@@ -100,59 +102,60 @@ class SourceRepository(
     fun probeSources(): List<SourceEntry> = sourceProbe.probeAll(registry)
 
     fun loadBuiltIn(): List<Channel> {
-        val bodies =
+        val snapshotSources =
             SNAPSHOT_ASSETS.mapNotNull { asset ->
-                runCatching {
-                    context.assets.open(asset).bufferedReader().use { it.readText() }
-                }.getOrNull()?.lineSequence()
-                    ?.filterNot { it.trim().equals("#EXTM3U", ignoreCase = true) }
-                    ?.joinToString("\n")
+                val body =
+                    runCatching {
+                        context.assets.open(asset).bufferedReader().use { it.readText() }
+                    }.getOrNull() ?: return@mapNotNull null
+                aggregator.parseSource(asset, body, ::isExpired)
             }
-        val remote = PlaylistParser.parse("#EXTM3U\n" + bodies.joinToString("\n"))
         val demo =
             runCatching { context.assets.open("demo.m3u").bufferedReader().use { it.readText() } }
                 .getOrNull()
-                ?.let { PlaylistParser.parse(it) }
+                ?.let { aggregator.demoChannels(it) }
                 .orEmpty()
-        return scope.remember(remote + demo)
+        val sources =
+            if (demo.isNotEmpty()) {
+                snapshotSources + AggregateChannelProcessor.SourceChannels(DEBUG_GROUP, demo)
+            } else {
+                snapshotSources
+            }
+        return scope.remember(aggregator.aggregate(sources))
     }
 
     /**
      * 按给定内置源（默认全部 4 个）并行拉取：逐源走 GitHub 镜像回退，成功写缓存；
      * 全部失败用上次缓存，再失败用 assets 快照。探活结果写回注册表。
+     *
+     * 每个源单独解析后跨源聚合：同名频道合并线路、统一成标准台名，4K 线路排在同频道最前。
      */
     fun loadRemoteBuiltIn(entries: List<SourceEntry> = BuiltinSources.all): List<Channel> {
-        val fetched = fetchEntries(entries)
-        val demo =
-            runCatching { context.assets.open("demo.m3u").bufferedReader().use { it.readText() } }.getOrNull()
-        val parsed =
-            if (fetched.isEmpty()) {
-                emptyList()
-            } else {
-                PlaylistParser.parse(
-                    "#EXTM3U\n" +
-                        fetched.joinToString("\n") { body ->
-                            body.lineSequence()
-                                .filterNot { it.trim().equals("#EXTM3U", ignoreCase = true) }
-                                .joinToString("\n")
-                        },
-                )
+        val sources =
+            fetchEntries(entries).mapNotNull { (entry, body) ->
+                aggregator.parseSource(entry.name, body, ::isExpired)
             }
-        val demoChannels = demo?.let { PlaylistParser.parse(it) }.orEmpty()
-        val channels =
-            (parsed + demoChannels.filter { it.group == DEBUG_GROUP })
-                .mapNotNull { channel ->
-                    val lines = channel.lines.filterNot { line -> isExpired(line.url) }
-                    if (lines.isEmpty()) null else channel.copy(lines = lines)
-                }
-        if (channels.isEmpty()) {
+        val demo =
+            runCatching { context.assets.open("demo.m3u").bufferedReader().use { it.readText() } }
+                .getOrNull()
+                ?.let { aggregator.demoChannels(it) }
+                .orEmpty()
+        val merged =
+            aggregator.aggregate(
+                if (demo.isNotEmpty()) {
+                    sources + AggregateChannelProcessor.SourceChannels(DEBUG_GROUP, demo)
+                } else {
+                    sources
+                },
+            )
+        if (merged.isEmpty()) {
             return loadBuiltIn()
         }
-        return scope.remember(channels)
+        return scope.remember(merged)
     }
 
     /** 并行拉取内置源（带镜像/缓存）并记录每个源的探活结果，返回成功拿到的清单正文。 */
-    private fun fetchEntries(entries: List<SourceEntry>): List<String> {
+    private fun fetchEntries(entries: List<SourceEntry>): List<Pair<SourceEntry, String>> {
         if (entries.isEmpty()) {
             return emptyList()
         }
@@ -178,7 +181,7 @@ class SourceRepository(
                     }
                 registry.recordProbe(entry.url, ok, count, now)
             }
-            fetched.mapNotNull { (_, body) -> body?.takeIf { it.isNotBlank() } }
+            fetched.mapNotNull { (entry, body) -> body?.takeIf { it.isNotBlank() }?.let { entry to it } }
         } finally {
             pool.shutdownNow()
         }
@@ -250,10 +253,9 @@ class SourceRepository(
         if (urls.isEmpty()) {
             return loadBuiltIn()
         }
-        val processor = AggregateChannelProcessor(ChannelAliasCatalog.normalizer(alias))
         val sources = urls.mapIndexedNotNull { index, url -> fetchSource(url, index) }
         check(sources.isNotEmpty()) { "all ${urls.size} sources failed" }
-        return scope.remember(processor.merge(sources, selectedChannels = null))
+        return scope.remember(aggregator.aggregate(sources))
     }
 
     /** 阻塞下载并解析，调用方负责放到后台线程。8 秒超时。 */

@@ -143,6 +143,52 @@ class AggregateChannelProcessorTest {
     }
 
     @Test
+    fun merges4kVariantIntoBaseChannelWithBestQualityFirst() {
+        val merged =
+            processor.merge(
+                listOf(
+                    source("A", channel("湖南卫视", url = "http://a/sd.m3u8")),
+                    source("B", channel("湖南卫视4K", url = "http://b/4k.m3u8")),
+                ),
+            )
+
+        val hunan = merged.single()
+        assertEquals("湖南卫视", hunan.id.value)
+        assertEquals("湖南卫视", hunan.name)
+        assertEquals(listOf("http://b/4k.m3u8", "http://a/sd.m3u8"), hunan.lines.map { it.url })
+        assertEquals(3840, hunan.lines.first().resolution?.width)
+        assertEquals(null, hunan.lines.last().resolution)
+    }
+
+    @Test
+    fun displayNamesAreUnifiedForKnownChannels() {
+        val merged =
+            processor.merge(
+                listOf(
+                    source("A", channel("CCTV 1"), channel("CCTV13")),
+                ),
+            )
+
+        assertEquals(
+            listOf("CCTV-1 综合", "CCTV-13 新闻"),
+            merged.map { it.name },
+        )
+    }
+
+    @Test
+    fun keepsDebugGroupWhenMerging() {
+        val merged =
+            processor.merge(
+                listOf(
+                    source("A", channel("CCTV1")),
+                    source("demo", channel("测试台", group = "调试")),
+                ),
+            )
+
+        assertEquals("调试", merged.first { it.id.value == "测试台" }.group)
+    }
+
+    @Test
     fun aliasCatalogParsesAndFallsBackOnBadJson() {
         val parsed =
             ChannelAliasCatalog.parse(

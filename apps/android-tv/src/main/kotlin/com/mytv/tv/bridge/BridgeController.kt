@@ -272,6 +272,9 @@ class BridgeController(
         if (channelId == null) {
             return actionError(startedAt, "E_NO_LINE_AVAILABLE", "no channel to play")
         }
+        if (session.state.channels.none { it.id == channelId }) {
+            return actionError(startedAt, "E_BAD_REQUEST", "unknown channelId (current scope)")
+        }
         onMain { controller.selectChannel(channelId) }
         return actionOk(startedAt, true)
     }

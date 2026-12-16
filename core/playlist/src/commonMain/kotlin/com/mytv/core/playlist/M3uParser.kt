@@ -61,12 +61,14 @@ object M3uParser {
             ATTR.findAll(attrs).associate { match ->
                 match.groupValues[1].lowercase() to match.groupValues[2]
             }
+        val name = map["tvg-name"]?.takeIf { it.isNotBlank() } ?: displayName
         return ChannelMerger.Entry(
-            name = map["tvg-name"]?.takeIf { it.isNotBlank() } ?: displayName,
+            name = name,
             url = "",
             group = map["group-title"]?.takeIf { it.isNotBlank() } ?: pendingGroup,
             logoUrl = map["tvg-logo"]?.takeIf { it.isNotBlank() },
             tvgId = map["tvg-id"]?.takeIf { it.isNotBlank() },
+            resolution = ChannelQuality.resolutionOf(name),
         )
     }
 }

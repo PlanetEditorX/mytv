@@ -38,7 +38,13 @@ object TxtParser {
             if (name.isEmpty() || !looksLikeUrl(url)) {
                 continue
             }
-            entries += ChannelMerger.Entry(name = name, url = url, group = group)
+            entries +=
+                ChannelMerger.Entry(
+                    name = name,
+                    url = url,
+                    group = group,
+                    resolution = ChannelQuality.resolutionOf(name),
+                )
         }
         return ChannelMerger.merge(entries)
     }

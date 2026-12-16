@@ -63,6 +63,19 @@ class ChannelNameNormalizerTest {
     }
 
     @Test
+    fun stripsQualitySuffixesWithoutSeparator() {
+        val withHunan =
+            ChannelNameNormalizer(
+                builtinAlias = mapOf("CCTV1" to listOf("CCTV-1"), "湖南卫视" to listOf("湖南卫视HD")),
+            )
+        assertEquals("湖南卫视", withHunan.normalize("湖南卫视4K"))
+        assertEquals("湖南卫视", withHunan.normalize("湖南卫视 4K"))
+        assertEquals("湖南卫视", withHunan.normalize("湖南卫视-高清"))
+        assertEquals("CCTV1", withHunan.normalize("CCTV1高清"))
+        assertEquals("CCTV1", withHunan.normalize("CCTV-1 高清"))
+    }
+
+    @Test
     fun displayNameOnlyAffectsPresentation() {
         assertEquals("CCTV-1 综合", normalizer.displayName("CCTV1"))
         assertEquals("CCTV-5+ 体育赛事", normalizer.displayName("CCTV5+"))

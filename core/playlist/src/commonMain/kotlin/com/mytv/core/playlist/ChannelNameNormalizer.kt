@@ -42,10 +42,12 @@ class ChannelNameNormalizer(
                 add(cleaned)
                 suffixes.forEach { suffix ->
                     val stripped = cleaned.removeSuffix(suffix).trim()
-                    if (stripped.length >= MIN_NAME_LENGTH && stripped.uppercase() !in BARE_NETWORK_NAMES) {
+                    if (isUsableCandidate(stripped)) {
                         add(stripped)
                     }
                 }
+                // 别名表覆盖不到的频道（湖南卫视4K、咪咕HD…）按通用画质后缀逐层剥离
+                addAll(genericStrips(cleaned))
             }.distinct()
 
         // 原样优先：CCTV-4K 剥后缀只剩 CCTV，直接查剥离结果会把超高清台误归一
@@ -56,6 +58,33 @@ class ChannelNameNormalizer(
         }?.let { return it }
         // 未收录的频道也要产出稳定键（CCTV 12 -> CCTV12）
         return normalizeCctvSeparator(candidates.last())
+    }
+
+    private fun isUsableCandidate(name: String): Boolean =
+        name.length >= MIN_NAME_LENGTH && name.uppercase() !in BARE_NETWORK_NAMES
+
+    /**
+     * 通用画质后缀剥离：`湖南卫视4K` → `湖南卫视`，`CCTV1高清` → `CCTV1`。
+     *
+     * 与别名表的 `__suffix` 不同，这里不要求后缀带分隔符——上游源经常直接拼
+     * `湖南卫视4K`、`咪咕HD`；逐层剥离以便 `CCTV4K高清` 先落 `CCTV4K`（命中别名表）再继续。
+     * 剥到只剩裸台标（`CCTV`）时停止，避免超高清台被误归一到主频道。
+     */
+    private fun genericStrips(cleaned: String): List<String> {
+        val out = mutableListOf<String>()
+        var text = cleaned
+        while (true) {
+            val token =
+                GENERIC_QUALITY_TOKENS.firstOrNull { token ->
+                    text.length > token.length && text.endsWith(token, ignoreCase = true)
+                } ?: break
+            text = text.dropLast(token.length).trimEnd(*TRAILING_SEPARATORS)
+            if (!isUsableCandidate(text)) {
+                break
+            }
+            out += text
+        }
+        return out
     }
 
     /** 归一化键 → 标准上屏名；未收录的原样返回 */
@@ -124,6 +153,16 @@ class ChannelNameNormalizer(
         private val SPACED_TAIL_TOKENS =
             listOf("UHD", "HDR", "SDR", "HD", "高清", "超清", "标清", "4K", "8K")
 
+        /** 通用画质后缀，按长度倒序匹配，避免 `UHD` 先被 `HD` 截断 */
+        private val GENERIC_QUALITY_TOKENS: List<String> =
+            listOf(
+                "2160P", "1080P", "720P", "50FPS", "60FPS", "25FPS", "30FPS",
+                "HEVC", "H.265", "H265", "高码", "超清", "高清", "标清",
+                "IPV4", "IPV6", "HDR", "SDR", "UHD", "FHD", "8K", "4K", "HD",
+            ).sortedByDescending { it.length }
+
+        private val TRAILING_SEPARATORS = charArrayOf('-', '_', ' ', '·', '－', '/', '「', '」')
+
         private val STANDARD_DISPLAY_NAMES: Map<String, String> =
             mapOf(
                 "CCTV1" to "CCTV-1 综合",
@@ -143,6 +182,18 @@ class ChannelNameNormalizer(
                 "CCTV14" to "CCTV-14 少儿",
                 "CCTV15" to "CCTV-15 音乐",
                 "CCTV16" to "CCTV-16 奥林匹克",
+                "CCTV17" to "CCTV-17 农业农村",
+                "CCTV4欧洲" to "CCTV-4 欧洲",
+                "CCTV4美洲" to "CCTV-4 美洲",
+                "CCTV4K" to "CCTV-4K 超高清",
+                "CCTV8K" to "CCTV-8K 超高清",
+                "CCTVNews" to "CCTV News",
+                "CGTN" to "CGTN 英语",
+                "CGTN纪录" to "CGTN 纪录",
+                "CGTN西语" to "CGTN 西语",
+                "CGTN法语" to "CGTN 法语",
+                "CGTN俄语" to "CGTN 俄语",
+                "CGTN阿语" to "CGTN 阿语",
             )
     }
 }

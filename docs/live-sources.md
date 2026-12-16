@@ -27,6 +27,19 @@
 同名频道自动合并线路；带 `expire=` 且已过期的地址会被丢弃；没有可用线路的频道移除。
 `4K/2160` 频道排到最后，避免默认第一个就是设备解不了的 HEVC 4K。
 
+### 频道名归一与 4K 合并（2026-12-16）
+
+- 所有源（在线内置 / 自定义）都先解析成「源 → 频道 → 线路」，再按**标准频道名**跨源聚合，不再直接拼接原始清单：
+  别名表 `assets/channel_name_alias.json` + 通用画质后缀剥离（`4K/8K/UHD/HD/高清/超清/HDR/HEVC/…`，可无分隔符）
+  统一成稳定键，上屏名统一为规范台名（`CCTV1` → `CCTV-1 综合`、`CCTV17` → `CCTV-17 农业农村`）。
+- 画质变体并入同一频道：`湖南卫视4K`、`浙江卫视4K` 等与 `湖南卫视`/`浙江卫视` 合并；线路按画质从高到低排
+  （4K/UHD 第一），播放器解不了 4K 时由监督器自动落到同频道的普通分辨率线路，无需手动换线。
+- 解析阶段从频道名推断 `Line.resolution`（`ChannelQuality`），供线路评分与合并排序使用；同一 URL 去重。
+- 默认「仅央视/卫视」视图额外隐藏冷门频道：**央视文化精品、第一剧场、CGTN\*（各语种）、熊猫\***；
+  切到「全部频道」仍可见、可播放，只是不进默认列表。
+- 调试频道（`demo.m3u`）保持「调试」分组，不参与 央视/卫视/其他 重建。
+
+
 ## 默认频道范围（与 mytv-node 聚合一致）
 
 默认只加载：
@@ -83,6 +96,18 @@
 | 遥控焦点 | 设置页内 `DPAD_RIGHT` → `settings.source.0.toggle`，向下依次 `settings.source.1/2/3.toggle`、`settings.source.probe`（自动滚动），按确定触发 |
 | 持久化 | 停用第 4 源后强杀重启：仍 `enabled=false`，`totalChannelCount=610`，`sources` 为 3 个启用 URL；恢复后回到默认 |
 | 自定义源与回归 | `setSource` 临时 mock 源（2 频道）→ `listSources` 显示自定义条目「未探测」；`probeSources` 后 `probeOk=true, channels=2`；`resetSource` 604ms 回到 48 频道默认源；直播页 CCTV13 `STABLE 1920x1080`；AI 冒烟 10/10 |
+
+### 2026-12-16 聚合归一 / 4K 合并实测（192.168.1.11）
+
+| 场景 | 实测结果 |
+|---|---|
+| 默认范围 | `channelCount=39 / totalChannelCount=582`（启用 2 源）与 `39 / 676`（4 源全开）；默认列表从央视直达卫视再到调试 |
+| 上屏名统一 | UI 节点为 `channel.CCTV13 = CCTV-13 新闻`、`channel.CCTV17 = CCTV-17 农业农村`，不再是 `cctv13` 之类 |
+| 4K 合并 | `channel.浙江卫视`：`lineTotal=2`、首线 `浙江卫视#0` 出画 `3840x2160` 持续递增；`channel.东方卫视` 同为 2 线路（4K 源当前实际输出 1080p） |
+| 默认隐藏 | `play {channelId:"央视文化精品"/"第一剧场"/"CGTN"/"熊猫直播"}` 在默认范围均返回 `E_BAD_REQUEST unknown channelId (current scope)` |
+| 全部频道 | `setChannelScope all=true` 后同样四个 id 均可播放（`channelId` 变为对应频道），说明只是默认不展示 |
+| 回退 | 临时启用的「海外 / 网络分享」已恢复停用，重启后回到 `39 / 582`、`live=null` 干净状态 |
+
 
 注意：设置页为竖向滚动列表，滚动视口外的源节点 `bounds` 为 0（`tap` 无效），需先用遥控方向键滚动到可见再操作。
 

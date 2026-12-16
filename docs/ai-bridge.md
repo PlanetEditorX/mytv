@@ -93,6 +93,8 @@ curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <t
   -H 'content-type: application/json' -d '{"action":"tap","args":{"nodeId":"channel.hunan"}}'
 curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \
   -H 'content-type: application/json' -d '{"action":"play","args":{"channelId":"cctv1"}}'
+# channelId 用标准频道键（如 CCTV1 / 湖南卫视）；不在当前范围（默认隐藏或未加载）返回
+# E_BAD_REQUEST "unknown channelId (current scope)"，可用 setChannelScope all=true 先切全部频道。
 
 # 4.1) 多源聚合：跨源按标准台名合并线路，重建成 央视/卫视/其他 三组
 curl -s -X POST http://192.168.1.11:8686/v1/actions -H "Authorization: Bearer <token>" \

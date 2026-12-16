@@ -49,9 +49,20 @@ class ChannelScope(
             if (isShowingAll()) {
                 lastAll
             } else {
-                lastAll.filter { it.group in DEFAULT_GROUPS } + lastAll.filter { it.group == DEBUG_GROUP }
+                val defaultGroups =
+                    lastAll.filter { it.group in DEFAULT_GROUPS || it.group == DEBUG_GROUP }
+                defaultGroups.filterNot { isDefaultHidden(it.id.value) }
             }
         return selected.filterNot { isUltraHd(it.name) } + selected.filter { isUltraHd(it.name) }
+    }
+
+    /**
+     * 默认范围里不展示的冷门频道：CGTN 各语种、央视文化精品、第一剧场、熊猫直播。
+     * 只影响「仅央视/卫视」默认视图；切到全部频道仍能看到，不会被物理删除。
+     */
+    private fun isDefaultHidden(key: String): Boolean {
+        val upper = key.uppercase()
+        return upper in DEFAULT_HIDDEN_KEYS || DEFAULT_HIDDEN_PREFIXES.any { upper.startsWith(it) }
     }
 
     /** 4K/2160 频道排到最后：部分 TV 盒子解码不了 HEVC 4K，避免默认第一个就报错。 */
@@ -63,5 +74,11 @@ class ChannelScope(
         // 内置快照分组为「央视频道/卫视频道」，多源聚合后重建成「央视/卫视」，两套命名都要认。
         private val DEFAULT_GROUPS = setOf("央视频道", "卫视频道", "央视", "卫视")
         private const val DEBUG_GROUP = "调试"
+
+        /** 默认视图隐藏的频道键（归一化后的标准频道名） */
+        private val DEFAULT_HIDDEN_KEYS = setOf("央视文化精品", "第一剧场")
+
+        /** 默认视图隐藏的频道前缀（按归一化键的大写比较） */
+        private val DEFAULT_HIDDEN_PREFIXES = listOf("CGTN", "熊猫")
     }
 }
