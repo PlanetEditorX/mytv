@@ -50,6 +50,7 @@ private const val AUTO_REFRESH_MS = 30 * 60 * 1_000L
 private const val DAY_MS = 24 * 60 * 60 * 1_000L
 private const val LEFT_WEIGHT = 0.9f
 private const val RIGHT_WEIGHT = 1.3f
+private const val MAX_DAY_OFFSET = 1
 
 /**
  * 节目单页：左侧频道，右侧当天节目时间轴。
@@ -65,6 +66,7 @@ fun EpgPage(
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var status by remember { mutableStateOf("") }
     var selectedChannelId by remember { mutableStateOf<String?>(null) }
+    var dayOffset by remember { mutableStateOf(0) }
     val guide = EpgHost.guide
     val demoGuide = remember(state.channels.size, nowMs / CLOCK_TICK_MS) { EpgDemo.build(state.channels, nowMs) }
     // 真实 EPG 只覆盖部分频道时，其余频道用演示节目兜底，避免整页空白。
@@ -84,6 +86,7 @@ fun EpgPage(
         selectedChannelId?.takeIf { id -> state.channels.any { it.id == id } }
             ?: state.selectedChannelId
             ?: state.channels.firstOrNull()?.id
+    val day = EpgDay(dayOffset, dayStartMs(nowMs, dayOffset), nowMs)
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -147,6 +150,29 @@ fun EpgPage(
                     ),
             )
             ActionChip(id = "epg.refresh", label = "刷新", onSelect = refresh)
+            ActionChip(
+                id = "epg.day.prev",
+                label = "前一天",
+                onSelect = { dayOffset = (dayOffset - 1).coerceAtLeast(-MAX_DAY_OFFSET) },
+            )
+            ActionChip(id = "epg.day.today", label = "今天", onSelect = { dayOffset = 0 })
+            ActionChip(
+                id = "epg.day.next",
+                label = "后一天",
+                onSelect = { dayOffset = (dayOffset + 1).coerceAtMost(MAX_DAY_OFFSET) },
+            )
+            Text(
+                text = dayLabel(nowMs, dayOffset),
+                style = MaterialTheme.typography.labelMedium,
+                color = MyTvColors.onSurface,
+                modifier =
+                    Modifier.uiNode(
+                        id = "epg.day.label",
+                        role = "TEXT",
+                        text = { dayLabel(nowMs, dayOffset) },
+                        focusable = false,
+                    ),
+            )
             if (status.isNotEmpty()) {
                 Text(
                     text = status,
@@ -184,7 +210,7 @@ fun EpgPage(
                         ChannelRow(
                             channel = channel,
                             guide = effectiveGuide,
-                            nowMs = nowMs,
+                            day = day,
                             selected = channel.id == activeChannelId,
                             onClick = {
                                 selectedChannelId = channel.id
@@ -200,13 +226,13 @@ fun EpgPage(
             ) {
                 val channel = state.channels.firstOrNull { it.id == activeChannelId }
                 Text(
-                    text = channel?.let { "当天节目 · ${it.name}" } ?: "当天节目",
+                    text = channel?.let { "${dayLabel(nowMs, dayOffset)} · ${it.name}" } ?: dayLabel(nowMs, dayOffset),
                     style = MaterialTheme.typography.titleSmall,
                     color = MyTvColors.primary,
                 )
                 val programmes =
-                    remember(activeChannelId, effectiveGuide, nowMs / CLOCK_TICK_MS) {
-                        activeChannelId?.let { todayProgrammes(effectiveGuide, it, nowMs) }.orEmpty()
+                    remember(activeChannelId, effectiveGuide, day.startMs) {
+                        activeChannelId?.let { dayProgrammes(effectiveGuide, it, day.startMs) }.orEmpty()
                     }
                 if (programmes.isEmpty()) {
                     Text(
@@ -236,18 +262,32 @@ fun EpgPage(
     }
 }
 
+private data class EpgDay(
+    val offset: Int,
+    val startMs: Long,
+    val nowMs: Long,
+) {
+    val showingToday: Boolean
+        get() = offset == 0
+}
+
 @Composable
 private fun ChannelRow(
     channel: LiveChannelSummary,
     guide: EpgGuide,
-    nowMs: Long,
+    day: EpgDay,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(MyTvRadius.sm)
-    val current = guide.currentAt(channel.id, nowMs)
-    val next = guide.nextAt(channel.id, nowMs)
+    val showingToday = day.showingToday
+    val current = if (showingToday) guide.currentAt(channel.id, day.nowMs) else null
+    val next = if (showingToday) guide.nextAt(channel.id, day.nowMs) else null
+    val dayEntries =
+        remember(channel.id, guide, day.startMs) {
+            guide.forChannel(channel.id).filter { it.startMs < day.startMs + DAY_MS && it.stopMs > day.startMs }
+        }
     val modifier =
         Modifier
             .fillMaxWidth()
@@ -276,13 +316,23 @@ private fun ChannelRow(
             color = if (selected) MyTvColors.primary else MyTvColors.onSurface,
         )
         Text(
-            text = current?.let { "正在播出：${it.title}" } ?: "正在播出：--",
+            text =
+                if (showingToday) {
+                    current?.let { "正在播出：${it.title}" } ?: "正在播出：--"
+                } else {
+                    dayEntries.firstOrNull()?.let { "首档：${it.title}" } ?: "当日无节目"
+                },
             style = MaterialTheme.typography.labelSmall,
             color = MyTvColors.onSurfaceMuted,
             maxLines = 1,
         )
         Text(
-            text = next?.let { "下一档：${it.title}" } ?: "下一档：--",
+            text =
+                if (showingToday) {
+                    next?.let { "下一档：${it.title}" } ?: "下一档：--"
+                } else {
+                    "当日共 ${dayEntries.size} 档"
+                },
             style = MaterialTheme.typography.labelSmall,
             color = MyTvColors.onSurfaceMuted,
             maxLines = 1,
@@ -377,14 +427,12 @@ private fun ActionChip(
     Text(text = label, style = MaterialTheme.typography.labelMedium, color = MyTvColors.onSurface, modifier = modifier)
 }
 
-/** 当天节目：与今天有交集的条目，按开始时间排序。 */
-private fun todayProgrammes(
+/** 所选日期（含跨日节目）：与 [dayStart] 起一天内有交集的条目，按开始时间排序。 */
+private fun dayProgrammes(
     guide: EpgGuide,
     channelId: String,
-    nowMs: Long,
+    dayStart: Long,
 ): List<EpgEntry> {
-    val zone = ZoneId.systemDefault()
-    val dayStart = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
     val dayEnd = dayStart + DAY_MS
     return guide
         .forChannel(channelId)
@@ -392,6 +440,37 @@ private fun todayProgrammes(
         .sortedBy { it.startMs }
 }
 
+private fun dayStartMs(
+    nowMs: Long,
+    dayOffset: Int,
+): Long {
+    val zone = ZoneId.systemDefault()
+    return Instant
+        .ofEpochMilli(nowMs)
+        .atZone(zone)
+        .toLocalDate()
+        .plusDays(dayOffset.toLong())
+        .atStartOfDay(zone)
+        .toInstant()
+        .toEpochMilli()
+}
+
+private fun dayLabel(
+    nowMs: Long,
+    dayOffset: Int,
+): String {
+    val name =
+        when (dayOffset) {
+            -1 -> "昨天"
+            0 -> "今天"
+            1 -> "明天"
+            else -> null
+        }
+    val date = Instant.ofEpochMilli(dayStartMs(nowMs, dayOffset)).atZone(ZoneId.systemDefault()).format(DAY_FORMAT)
+    return if (name == null) date else "$name · $date"
+}
+
 private val CLOCK_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd E")
 
 private fun formatClock(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(CLOCK_FORMAT)

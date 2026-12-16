@@ -68,3 +68,37 @@ jobs:
       - name: MCP server tests
         working-directory: tools/ai-bridge-mcp
         run: npm test
+
+  release-apk:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    env:
+      MYTV_KEYSTORE_B64: ${{ secrets.MYTV_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Decode release keystore
+        run: |
+          if [ -n "$MYTV_KEYSTORE_B64" ]; then
+            echo "$MYTV_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          else
+            echo "no MYTV_KEYSTORE_BASE64 secret; building unsigned release APK"
+          fi
+      - name: Assemble release APK
+        env:
+          MYTV_KEYSTORE_PASSWORD: ${{ secrets.MYTV_KEYSTORE_PASSWORD }}
+          MYTV_KEY_ALIAS: ${{ secrets.MYTV_KEY_ALIAS }}
+          MYTV_KEY_PASSWORD: ${{ secrets.MYTV_KEY_PASSWORD }}
+        run: |
+          if [ -f "$RUNNER_TEMP/release.jks" ]; then export MYTV_KEYSTORE="$RUNNER_TEMP/release.jks"; fi
+          ./gradlew :apps:android-tv:assembleRelease --no-daemon
+      - name: Upload release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-tv-release-apk
+          path: apps/android-tv/build/outputs/apk/release/*.apk
+          retention-days: 14

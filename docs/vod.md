@@ -116,6 +116,15 @@
 - 重试：页面有当前条目/来源时重新走插件解析播放地址（可修复过期 URL）并从当前进度续播；AI 直接播放等无页面上下文时按当前 URL 重试。
 - 实测（192.168.1.11）：`playVod` 后节点齐全；暂停 → `playing=false`、按钮变「继续」；`+30s` → position 235356→265356；
   坏线路 3s 内出现 `vod.error.root` + `vod.ctl.retry`，重试后错误清空并重新请求；BACK/返回列表后 `vod.player` 消失、`vod.item.*` 恢复。
+- 控制条自动隐藏（2026-12-17）：播放中空闲 5 秒收起底部控制条，只保留底部居中的 `vod.playback` 简报；
+  任意按键（含方向键）重新弹出控制条，也可用 `tap vod.player`/`key` 动作唤醒。暂停或出错时始终常显，
+  错误浮层与 `vod.error.*` 节点不受影响。AI 若在隐藏状态按 `vod.ctl.*` 找不到节点，先 `key` 一次再读树。
+- 选集分页：每页 50 集，多页时显示 `vod.episodes.page`（第 x/y 页）、`vod.episodes.prev`、`vod.episodes.next`；
+  切换作品/线路自动回到第 1 页，`vod.episode.<n>` 编号保持绝对集数。
+
+实测（2026-12-17，192.168.1.11）：播放 5s 后 `vod.ctl.*` 全部消失、只留 `vod.playback`；
+AI Bridge `key DPAD_UP` 与 adb 遥控键均在 400ms 内恢复 4 个控制节点（触发路径：Activity `onUserInteraction` +
+BridgeController 的 key 动作）；BACK 后 `vod.player` 消失、`vod.item.*` 恢复。
 
 ## 已知限制
 
@@ -127,5 +136,3 @@
 ## 待办
 
 - 多插件混排（同一部剧不同插件线路）
-- 控制条自动隐藏（当前常显，避免 AI 语义节点消失）
-- 选集分页（长剧集一次渲染过多时按需加载）

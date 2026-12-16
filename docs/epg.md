@@ -29,6 +29,9 @@ POST /v1/actions {"action":"resetEpg"}
 - 每 30 秒刷新时钟；配置了远程 EPG 时每 30 分钟自动刷新一次。
 - 真实 EPG 只覆盖部分频道时，其余频道用 `EpgDemo` 逐频道兜底，避免整页空白
   （`EpgGuide.entries` + `forChannel` 合并）。
+- 多天翻看：`epg.day.prev`（前一天）/`epg.day.today`（今天）/`epg.day.next`（后一天）+
+  `epg.day.label`（如「明天 · 12-18 周五」），范围限制在昨天/今天/明天；
+  非今天的频道行显示「首档」和「当日共 N 档」，不再显示「正在播出」。
 
 ## 演示回退
 
@@ -46,10 +49,10 @@ epg.programme.*（真实 3 条 + 其余频道演示兜底）
 tap epg.refresh → epg.status = 已刷新 3 条节目
 tap epg.channel.CCTV5 → state.live.channelId = CCTV5，route = live
 tap epg.programme.CCTV5.<startMs> → 同上
+tap epg.day.next → epg.day.label = 明天 · MM-dd 周x，节目节点切换为所选日期
 ```
 
 ## 待办
 
 - 多源合并/去重、时间轴对齐
 - 服务器时区与设备时区不一致时的告警
-- 节目单页支持翻看多天（当前只展示当天）

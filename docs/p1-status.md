@@ -12,8 +12,9 @@
 | 多线路自动换源 | ✅ | 首线路不可达 → 2s 切 line 2/2 → 4s STABLE |
 | 换台遮挡 / 错误页 | ✅ | overlay.root/channel/line/phase 生命周期正确 |
 | 频道分组 / EPG「正在播出」 | ✅ | group.*、player.epgNow 节点 |
+| 节目单页（nav.epg） | ✅ | 频道列表 + 当天/前后一天节目、点击切台、手动/30min 自动刷新、真实 EPG 缺失频道演示兜底 |
 | 远程源导入（AI 驱动） | ✅ | setSource 后频道整体替换并可播 |
-| 默认源回退链（保存源 → 主 → 备 → 内置应急） | ✅ | `assets/default-sources.json`；为空时回退内置源 |
+| 在线内置源（4 个清单 + 镜像/缓存/快照回退） | ✅ | `docs/live-sources.md`；跨源频道名归一、4K 线路合并 |
 | 结构化事件 + 环形缓冲 | ✅ | live.* 事件 + logcat `MYTV_EVENT` |
 | 诊断包（zip + sha256 + 脱敏） | ✅ | 3.5KB / 7 文件 |
 | AI Bridge（HTTP + MCP + 管理网页） | ✅ | 9 端点 + 管理页 `/admin` |
@@ -55,11 +56,11 @@ MYTV_BRIDGE_URL=http://192.168.1.11:8686 MYTV_BRIDGE_TOKEN=<token> node tools/ai
 
 ## 五、已知限制
 
-1. **EPG 是演示数据**（`EpgDemo` 按时钟合成），真实 XMLTV 源在 P2 接入。
-2. **内置频道多为占位地址**（CCTV-1 / 湖南卫视指向 example.com），只用于演示错误页与熔断；可播的是「调试」分组下的测试流。
-3. **默认源主/备清单仍为空**：`assets/default-sources.json` 机制已接，但合规授权源需要人工填写；当前回退到内置演示源。
+1. **EPG 依赖外部源**：远程 XMLTV（`setEpg`）优先，缓存离线可用；未覆盖的频道仍用 `EpgDemo` 占位兜底。
+2. **内置频道可用性取决于在线清单**：启动时拉取 4 个公开 IPTV 清单，源失效会自动回退镜像/缓存/快照，但不能保证每个台都有可用线路。
+3. **节目单只支持昨天/今天/明天**，更远日期需要后续扩展。
 4. **2h soak 未跑满**：`tools/soak/run.mjs` 已就绪并跑过 3 分钟（18/18 STABLE、0.022 事件/秒），长时段需要单独排期。
-5. **未接 release 签名**：仅 debug 包可装。
+5. **release 签名已接入但未配置正式 keystore**：`signing.properties` / CI secrets 就绪后即可产出签名包（见 `docs/release.md`）。
 
 ## 六、工具
 

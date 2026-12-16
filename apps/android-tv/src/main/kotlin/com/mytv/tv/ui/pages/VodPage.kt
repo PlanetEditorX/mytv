@@ -63,6 +63,7 @@ import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvFocus
 import com.mytv.ui.theme.MyTvRadius
 import com.mytv.ui.theme.MyTvSpacing
+import kotlinx.coroutines.delay
 import kotlin.concurrent.thread
 
 private const val MS_PER_SECOND = 1_000L
@@ -80,6 +81,8 @@ private const val GRID_COLUMNS = 3
 private const val MAX_LINE_SWITCHES = 3
 private const val MAX_SOURCE_SWITCHES = 2
 private const val MAX_PLAYABLE_SOURCES = 8
+private const val EPISODE_PAGE_SIZE = 50
+private const val CONTROLS_IDLE_MS = 5_000L
 private const val HISTORY_PREFS = "mytv_vod_search"
 private const val HISTORY_KEY = "history"
 private const val MAX_HISTORY = 8
@@ -103,6 +106,7 @@ fun VodPage(
     var playUrl by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("加载中…") }
     var playingEpisode by remember { mutableStateOf(0) }
+    var episodePage by remember { mutableStateOf(0) }
     var lineSwitchAttempts by remember { mutableStateOf(0) }
     var sourceSwitchAttempts by remember { mutableStateOf(0) }
     var searchHits by remember { mutableStateOf<List<VodHit>>(emptyList()) }
@@ -116,6 +120,19 @@ fun VodPage(
 
     val selected = items.firstOrNull { it.key == selectedKey }
     val episodes = lines.firstOrNull { it.index == activeLine }?.episodes ?: emptyList()
+    val episodePageCount = ((episodes.size + EPISODE_PAGE_SIZE - 1) / EPISODE_PAGE_SIZE).coerceAtLeast(1)
+    val pageStart = (episodePage * EPISODE_PAGE_SIZE).coerceAtMost((episodes.size - 1).coerceAtLeast(0))
+    val pageEpisodes = episodes.drop(pageStart).take(EPISODE_PAGE_SIZE)
+
+    LaunchedEffect(episodes, episodePage) {
+        if (episodePage >= episodePageCount) {
+            episodePage = episodePageCount - 1
+        }
+    }
+
+    LaunchedEffect(selectedKey, activeLine) {
+        episodePage = 0
+    }
 
     val postPlay: (String, String, String, String, String, Int, Long?) -> Unit =
         { url, title, key, pluginId, itemId, line, startAt ->
@@ -421,6 +438,7 @@ fun VodPage(
                 showNextLine = lines.size > 1 && selected != null && activeSource != null,
                 actions =
                     VodPlayerActions(
+                        wakeRevision = controller.inputRevision,
                         onSeek = { controller.seekTo(it) },
                         onTogglePause = { controller.togglePause() },
                         onRetry = {
@@ -699,14 +717,45 @@ fun VodPage(
                         }
                     }
                     if (episodes.isNotEmpty()) {
-                        Text(
-                            text = "选集",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MyTvColors.primary,
-                            modifier = Modifier.padding(top = MyTvSpacing.sm),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+                        ) {
+                            Text(
+                                text = "选集",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MyTvColors.primary,
+                                modifier = Modifier.padding(top = MyTvSpacing.sm),
+                            )
+                            if (episodePageCount > 1) {
+                                Text(
+                                    text = "第 ${episodePage + 1}/$episodePageCount 页",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MyTvColors.onSurfaceMuted,
+                                    modifier =
+                                        Modifier
+                                            .padding(top = MyTvSpacing.sm)
+                                            .uiNode(
+                                                id = "vod.episodes.page",
+                                                role = "TEXT",
+                                                text = { "第 ${episodePage + 1}/$episodePageCount 页" },
+                                                focusable = false,
+                                            ),
+                                )
+                                PlaybackControl(
+                                    id = "vod.episodes.prev",
+                                    label = "上一页",
+                                    onSelect = { episodePage = (episodePage - 1).coerceAtLeast(0) },
+                                )
+                                PlaybackControl(
+                                    id = "vod.episodes.next",
+                                    label = "下一页",
+                                    onSelect = { episodePage = (episodePage + 1).coerceAtMost(episodePageCount - 1) },
+                                )
+                            }
+                        }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
-                            items(episodes) { index ->
+                            items(pageEpisodes) { index ->
                                 EpisodeChip(
                                     index = index,
                                     onClick = {
@@ -740,6 +789,7 @@ fun VodPage(
 }
 
 private data class VodPlayerActions(
+    val wakeRevision: Int,
     val onSeek: (Long) -> Unit,
     val onTogglePause: () -> Unit,
     val onRetry: () -> Unit,
@@ -755,6 +805,18 @@ private fun VodPlayerPanel(
     actions: VodPlayerActions,
     modifier: Modifier = Modifier,
 ) {
+    var controlsVisible by remember { mutableStateOf(true) }
+
+    LaunchedEffect(state.playing, state.error, controlsVisible) {
+        if (controlsVisible && state.playing && state.error == null) {
+            delay(CONTROLS_IDLE_MS)
+            controlsVisible = false
+        }
+    }
+    LaunchedEffect(actions.wakeRevision) {
+        controlsVisible = true
+    }
+
     Box(
         modifier =
             modifier
@@ -762,6 +824,9 @@ private fun VodPlayerPanel(
                 .clip(RoundedCornerShape(MyTvRadius.md))
                 .background(Color.Black)
                 .onKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown) {
+                        controlsVisible = true
+                    }
                     if (event.type == KeyEventType.KeyUp && event.key == Key.Back) {
                         actions.onClose()
                         true
@@ -775,60 +840,81 @@ private fun VodPlayerPanel(
             factory = { context -> player.surfaceView(context) },
             modifier = Modifier.fillMaxSize(),
         )
-        Column(
-            modifier =
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(MyTvColors.surface.copy(alpha = OVERLAY_ALPHA))
-                    .padding(horizontal = MyTvSpacing.md, vertical = MyTvSpacing.sm),
-            verticalArrangement = Arrangement.spacedBy(MyTvSpacing.xs),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+        if (controlsVisible) {
+            Column(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(MyTvColors.surface.copy(alpha = OVERLAY_ALPHA))
+                        .padding(horizontal = MyTvSpacing.md, vertical = MyTvSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(MyTvSpacing.xs),
             ) {
-                Text(
-                    text = playbackLine(state),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (state.error == null) MyTvColors.success else MyTvColors.error,
-                    modifier =
-                        Modifier.uiNode(
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+                ) {
+                    Text(
+                        text = playbackLine(state),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (state.error == null) MyTvColors.success else MyTvColors.error,
+                        modifier =
+                            Modifier.uiNode(
+                                id = "vod.playback",
+                                role = "TEXT",
+                                text = { playbackLine(state) },
+                                focusable = false,
+                            ),
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    PlaybackControl(id = "vod.ctl.close", label = "返回列表", onSelect = actions.onClose)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+                ) {
+                    SeekBar(
+                        positionMs = state.positionMs,
+                        durationMs = state.durationMs,
+                        onSeek = actions.onSeek,
+                    )
+                    PlaybackControl(
+                        id = "vod.ctl.back",
+                        label = "-30s",
+                        onSelect = { actions.onSeek((state.positionMs - SEEK_STEP_MS).coerceAtLeast(0)) },
+                    )
+                    PlaybackControl(
+                        id = "vod.ctl.pause",
+                        label = if (state.playing) "暂停" else "继续",
+                        onSelect = actions.onTogglePause,
+                    )
+                    PlaybackControl(
+                        id = "vod.ctl.forward",
+                        label = "+30s",
+                        onSelect = { actions.onSeek(state.positionMs + SEEK_STEP_MS) },
+                    )
+                }
+            }
+        } else {
+            Text(
+                text = playbackLine(state),
+                style = MaterialTheme.typography.labelSmall,
+                color = MyTvColors.success,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(MyTvSpacing.md)
+                        .clip(RoundedCornerShape(MyTvRadius.sm))
+                        .background(MyTvColors.surface.copy(alpha = OVERLAY_ALPHA))
+                        .padding(horizontal = MyTvSpacing.sm, vertical = MyTvSpacing.xs)
+                        .uiNode(
                             id = "vod.playback",
                             role = "TEXT",
                             text = { playbackLine(state) },
                             focusable = false,
                         ),
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                PlaybackControl(id = "vod.ctl.close", label = "返回列表", onSelect = actions.onClose)
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
-            ) {
-                SeekBar(
-                    positionMs = state.positionMs,
-                    durationMs = state.durationMs,
-                    onSeek = actions.onSeek,
-                )
-                PlaybackControl(
-                    id = "vod.ctl.back",
-                    label = "-30s",
-                    onSelect = { actions.onSeek((state.positionMs - SEEK_STEP_MS).coerceAtLeast(0)) },
-                )
-                PlaybackControl(
-                    id = "vod.ctl.pause",
-                    label = if (state.playing) "暂停" else "继续",
-                    onSelect = actions.onTogglePause,
-                )
-                PlaybackControl(
-                    id = "vod.ctl.forward",
-                    label = "+30s",
-                    onSelect = { actions.onSeek(state.positionMs + SEEK_STEP_MS) },
-                )
-            }
+            )
         }
         if (state.error != null) {
             VodErrorPanel(

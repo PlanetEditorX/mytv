@@ -1,12 +1,45 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.compose.compiler)
 }
 
+// release 签名从 signing.properties 或同名环境变量读取；缺失时 release 包保持未签名（CI 仍可构建）。
+val signingProperties =
+    Properties().apply {
+        rootProject
+            .file("signing.properties")
+            .takeIf { it.isFile }
+            ?.inputStream()
+            ?.use { load(it) }
+    }
+
+fun signingValue(key: String): String? = signingProperties.getProperty(key) ?: System.getenv(key)
+
+val releaseKeystore = signingValue("MYTV_KEYSTORE")
+
 android {
     namespace = "com.mytv.tv"
     compileSdk = 35
+
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = signingValue("MYTV_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("MYTV_KEY_ALIAS")
+                keyPassword = signingValue("MYTV_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
 
     defaultConfig {
         applicationId = "com.mytv.app"

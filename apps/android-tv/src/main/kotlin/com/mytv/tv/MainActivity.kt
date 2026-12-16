@@ -196,6 +196,14 @@ class MainActivity : ComponentActivity() {
         networkCallback = callback
     }
 
+    /** 影视控制条隐藏时，任意遥控器按键/触控交互都会唤醒控制条。 */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        if (::vodController.isInitialized) {
+            vodController.notifyUserInput()
+        }
+    }
+
     /** 退到后台先暂停正在播的直播/影视，回前台只恢复由生命周期暂停的那一路。 */
     override fun onStop() {
         super.onStop()

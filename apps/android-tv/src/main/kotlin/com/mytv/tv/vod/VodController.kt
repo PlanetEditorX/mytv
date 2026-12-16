@@ -49,6 +49,16 @@ class VodController(
     var historyRevision: Int by mutableStateOf(0)
         private set
 
+    /** 用户按键计数：播放器控制条隐藏时用来唤醒（由 Activity 的 dispatchKeyEvent 递增）。 */
+    var inputRevision: Int by mutableStateOf(0)
+        private set
+
+    fun notifyUserInput() {
+        if (state.url != null) {
+            inputRevision += 1
+        }
+    }
+
     var state: VodPlaybackState by mutableStateOf(VodPlaybackState())
         private set
 

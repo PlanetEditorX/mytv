@@ -541,6 +541,7 @@ class BridgeController(
         var handled = false
         mainHandler.post {
             try {
+                vodController.notifyUserInput()
                 val decor = activity.window?.decorView
                 if (decor != null) {
                     val down = KeyEvent(KeyEvent.ACTION_DOWN, keyCode)
