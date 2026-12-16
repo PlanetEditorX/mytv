@@ -12,6 +12,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -62,6 +64,7 @@ class ExoLivePlayer(
             }
         }
 
+    @OptIn(UnstableApi::class)
     fun play(url: String) {
         release()
         firstFrameAtMs = null
@@ -71,7 +74,7 @@ class ExoLivePlayer(
 
         val instance =
             ExoPlayer.Builder(context)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(context))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory()))
                 .build()
         val item = MediaItem.fromUri(url)
         instance.setMediaItem(item)
@@ -125,6 +128,19 @@ class ExoLivePlayer(
         player = null
     }
 
+    /** 与旧版 Media3VideoPlayer 对齐：固定 UA、连接/读取超时、允许跨协议 302 重定向。 */
+    @OptIn(UnstableApi::class)
+    private fun dataSourceFactory(): DefaultDataSource.Factory =
+        DefaultDataSource.Factory(
+            context,
+            DefaultHttpDataSource.Factory()
+                .setUserAgent(USER_AGENT)
+                .setConnectTimeoutMs(LOAD_TIMEOUT_MS)
+                .setReadTimeoutMs(LOAD_TIMEOUT_MS)
+                .setKeepPostFor302Redirects(true)
+                .setAllowCrossProtocolRedirects(true),
+        )
+
     private fun emitFacts() {
         val instance = player ?: return
         val facts =
@@ -142,5 +158,7 @@ class ExoLivePlayer(
 
     companion object {
         private const val TICK_MS = 500L
+        private const val USER_AGENT = "okhttp"
+        private const val LOAD_TIMEOUT_MS = 15_000
     }
 }
