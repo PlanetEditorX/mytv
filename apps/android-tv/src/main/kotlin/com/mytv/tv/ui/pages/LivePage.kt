@@ -1,8 +1,10 @@
 package com.mytv.tv.ui.pages
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,9 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,12 +29,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.MaterialTheme
@@ -45,23 +54,33 @@ import com.mytv.platform.player.LivePlayer
 import com.mytv.tv.epg.EpgDemo
 import com.mytv.tv.epg.EpgHost
 import com.mytv.tv.live.LiveController
+import com.mytv.tv.ui.LiveKeys
 import com.mytv.tv.ui.uiNode
 import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvFocus
 import com.mytv.ui.theme.MyTvRadius
 import com.mytv.ui.theme.MyTvSpacing
 import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private const val EPG_REFRESH_MS = 30_000L
 private const val WEBVIEW_PREFIX = "webview://"
-private val PANEL_WIDTH_DP = 440.dp
-private const val PANEL_ALPHA = 0.9f
-private const val INFO_ALPHA = 0.72f
+private const val NO_INDEX = -1
+private val PANEL_WIDTH_DP = 720.dp
+private val GROUP_WIDTH_DP = 160.dp
+private val CARD_WIDTH_DP = 560.dp
+private const val PANEL_ALPHA = 0.86f
 
 private data class LiveActions(
     val onToggleScope: () -> Unit,
     val onSelectChannel: (String) -> Unit,
     val onTogglePanel: () -> Unit,
+    val onSwitchChannel: (Int) -> Unit,
+    val onSwitchLine: (Int) -> Unit,
+    val activeGroup: String?,
+    val onGroupChange: (String) -> Unit,
 )
 
 private data class ChannelInfo(
@@ -72,8 +91,9 @@ private data class ChannelInfo(
 )
 
 /**
- * 直播主页：视频铺满内容区，左侧半透明频道面板 + 顶部频道/节目单信息 + 底部节目进度。
- * 换台时中央显示加载卡片（台名/线路/阶段 + 目标频道正在播出节目），就绪后自动还原。
+ * 直播主页（对齐 mytv-node 的操作逻辑）：
+ * 全屏视频 + 右上时钟 + 右下节目卡；按 OK 打开左侧频道面板（分组栏 + 频道列表），
+ * 面板关闭时上下换台、左右换线路、BACK 退出。
  */
 @Composable
 fun LivePage(
@@ -83,19 +103,39 @@ fun LivePage(
     onToggleChannelScope: () -> Unit = {},
 ) {
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    var panelVisible by remember { mutableStateOf(true) }
+    var panelVisible by remember { mutableStateOf(false) }
+    var activeGroup by remember { mutableStateOf<String?>(null) }
+    val stageFocus = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { stageFocus.requestFocus() }
+    }
+    BackHandler(enabled = panelVisible) {
+        panelVisible = false
+        runCatching { stageFocus.requestFocus() }
+    }
+
     LaunchedEffect(Unit) {
         while (true) {
             delay(EPG_REFRESH_MS)
             nowMs = System.currentTimeMillis()
         }
     }
-    // 首次进入且还没选台时，自动播放当前列表第一个频道（默认就是直播画面，而不是停在选择提示）。
     LaunchedEffect(state.channels) {
         if (state.selectedChannelId == null && state.channels.isNotEmpty()) {
             controller.selectChannel(state.channels.first().id)
         }
     }
+    LaunchedEffect(state.selectedChannelId, panelVisible) {
+        if (panelVisible && activeGroup == null) {
+            activeGroup =
+                state.channels
+                    .firstOrNull { it.id == state.selectedChannelId }
+                    ?.group
+                    ?: state.channels.firstOrNull()?.group
+        }
+    }
+
     val guide = liveGuide(state, nowMs)
     val current = state.selectedChannelId?.let { guide.currentAt(it, nowMs) }
     val next = state.selectedChannelId?.let { guide.nextAt(it, nowMs) }
@@ -103,14 +143,100 @@ fun LivePage(
     val actions =
         LiveActions(
             onToggleScope = onToggleChannelScope,
-            onSelectChannel = { controller.selectChannel(it) },
-            onTogglePanel = { panelVisible = !panelVisible },
+            onSelectChannel = {
+                controller.selectChannel(it)
+                panelVisible = false
+                runCatching { stageFocus.requestFocus() }
+            },
+            onTogglePanel = {
+                panelVisible = !panelVisible
+                if (!panelVisible) {
+                    runCatching { stageFocus.requestFocus() }
+                }
+            },
+            onSwitchChannel = { delta -> switchChannel(state, controller, delta) },
+            onSwitchLine = { delta -> switchLine(state, controller, delta) },
+            activeGroup = activeGroup,
+            onGroupChange = { activeGroup = it },
         )
+
+    DisposableEffect(actions, panelVisible) {
+        LiveKeys.install { keyCode ->
+            when {
+                panelVisible ->
+                    if (keyCode == LiveKeys.KEY_BACK) {
+                        panelVisible = false
+                        runCatching { stageFocus.requestFocus() }
+                        true
+                    } else {
+                        false
+                    }
+                keyCode == LiveKeys.KEY_UP -> {
+                    actions.onSwitchChannel(-1)
+                    true
+                }
+                keyCode == LiveKeys.KEY_DOWN -> {
+                    actions.onSwitchChannel(1)
+                    true
+                }
+                keyCode == LiveKeys.KEY_LEFT -> {
+                    actions.onSwitchLine(-1)
+                    true
+                }
+                keyCode == LiveKeys.KEY_RIGHT -> {
+                    actions.onSwitchLine(1)
+                    true
+                }
+                keyCode == LiveKeys.KEY_CENTER || keyCode == LiveKeys.KEY_MENU -> {
+                    panelVisible = true
+                    true
+                }
+                else -> false
+            }
+        }
+        onDispose { LiveKeys.uninstall() }
+    }
+
+    val keyHandler: (KeyEvent) -> Boolean = { event ->
+        when {
+            event.type != KeyEventType.KeyUp -> false
+            panelVisible && event.key == Key.Back -> {
+                panelVisible = false
+                runCatching { stageFocus.requestFocus() }
+                true
+            }
+            panelVisible -> false
+            event.key == Key.DirectionUp -> {
+                actions.onSwitchChannel(-1)
+                true
+            }
+            event.key == Key.DirectionDown -> {
+                actions.onSwitchChannel(1)
+                true
+            }
+            event.key == Key.DirectionLeft -> {
+                actions.onSwitchLine(-1)
+                true
+            }
+            event.key == Key.DirectionRight -> {
+                actions.onSwitchLine(1)
+                true
+            }
+            event.key == Key.DirectionCenter || event.key == Key.Menu -> {
+                panelVisible = true
+                true
+            }
+            else -> false
+        }
+    }
 
     val rootModifier =
         Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .focusRequester(stageFocus)
+            .focusable()
+            .onPreviewKeyEvent(keyHandler)
             .semantics { contentDescription = "page.live" }
             .uiNode(id = "page.live", role = "PAGE", text = { "直播" }, focusable = false)
 
@@ -129,6 +255,13 @@ fun LivePage(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        PlayerStage(
+            state = state,
+            guide = guide,
+            nowMs = nowMs,
+            hasChannel = state.selectedChannelId != null,
+            panelVisible = panelVisible,
+        )
         if (panelVisible) {
             ChannelPanel(
                 state = state,
@@ -138,29 +271,23 @@ fun LivePage(
                 modifier = Modifier.align(Alignment.CenterStart),
             )
         }
-        ChannelInfoBar(
-            info = ChannelInfo(state = state, channel = channel, current = current, next = next),
-            nowMs = nowMs,
-            insetStart = if (panelVisible) PANEL_WIDTH_DP else 0.dp,
-            onTogglePanel = actions.onTogglePanel,
-            modifier = Modifier.align(Alignment.TopEnd),
-        )
-        EpgProgressBar(
-            current = current,
-            next = next,
-            nowMs = nowMs,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(MyTvSpacing.xl),
-        )
-        PlayerStage(
-            state = state,
-            guide = guide,
-            nowMs = nowMs,
-            hasChannel = state.selectedChannelId != null,
-        )
+        Clock(nowMs = nowMs, modifier = Modifier.align(Alignment.TopEnd).padding(MyTvSpacing.xl))
+        if (!panelVisible) {
+            InfoCard(
+                info = ChannelInfo(state = state, channel = channel, current = current, next = next),
+                nowMs = nowMs,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(MyTvSpacing.xl),
+            )
+        }
+        if (!panelVisible) {
+            PanelToggleChip(
+                onToggle = actions.onTogglePanel,
+                modifier = Modifier.align(Alignment.TopStart).padding(MyTvSpacing.xl),
+            )
+        }
     }
 }
 
-/** EPG：真实源优先，缺失频道用演示节目兜底，保证信息条和进度条永远有内容。 */
 private fun liveGuide(
     state: LiveUiState,
     nowMs: Long,
@@ -177,6 +304,34 @@ private fun liveGuide(
     )
 }
 
+private fun switchChannel(
+    state: LiveUiState,
+    controller: LiveController,
+    delta: Int,
+) {
+    if (state.channels.isEmpty()) {
+        return
+    }
+    val index = state.channels.indexOfFirst { it.id == state.selectedChannelId }
+    val target = (index + delta).coerceIn(0, state.channels.lastIndex)
+    if (target != index) {
+        controller.selectChannel(state.channels[target].id)
+    }
+}
+
+private fun switchLine(
+    state: LiveUiState,
+    controller: LiveController,
+    delta: Int,
+) {
+    val index = state.lineIds.indexOf(state.lineId)
+    val target = index + delta
+    if (index == NO_INDEX || target !in state.lineIds.indices) {
+        return
+    }
+    controller.switchLine(state.lineIds[target])
+}
+
 @Composable
 private fun ChannelPanel(
     state: LiveUiState,
@@ -185,32 +340,30 @@ private fun ChannelPanel(
     actions: LiveActions,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(topEnd = MyTvRadius.lg, bottomEnd = MyTvRadius.lg)
+    val groups = remember(state.channels) { state.channels.map { it.group ?: "其他" }.distinct() }
+    val clickedGroup = actions.activeGroup ?: groups.firstOrNull().orEmpty()
+    val channels = state.channels.filter { (it.group ?: "其他") == clickedGroup }
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(clickedGroup) {
+        runCatching { firstFocus.requestFocus() }
+    }
     Column(
         modifier =
             modifier
                 .width(PANEL_WIDTH_DP)
                 .fillMaxHeight()
-                .padding(end = MyTvSpacing.sm)
-                .clip(shape)
-                .background(MyTvColors.surface.copy(alpha = PANEL_ALPHA))
+                .background(MyTvColors.background.copy(alpha = PANEL_ALPHA))
                 .padding(MyTvSpacing.lg)
                 .uiNode(id = "live.panel", role = "PANEL", text = { "频道列表" }, focusable = false),
-        verticalArrangement = Arrangement.spacedBy(MyTvSpacing.xs),
+        verticalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "频道",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MyTvColors.onSurface,
-                )
-                Text(
-                    text = channelSummary(state),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MyTvColors.onSurfaceMuted,
-                )
-            }
+            Text(
+                text = "频道",
+                style = MaterialTheme.typography.titleLarge,
+                color = MyTvColors.onSurface,
+                modifier = Modifier.weight(1f),
+            )
             if (state.totalChannelCount > 0) {
                 ScopeChip(
                     showingAll = state.showingAllChannels,
@@ -220,25 +373,140 @@ private fun ChannelPanel(
                 )
             }
         }
-        val grouped = state.channels.groupBy { it.group ?: "其他" }
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(MyTvSpacing.xs),
-        ) {
-            grouped.forEach { (groupName, channels) ->
-                item(key = "group.$groupName") {
-                    GroupHeader(groupName = groupName, count = channels.size)
+        Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
+            Column(
+                modifier = Modifier.width(GROUP_WIDTH_DP).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(MyTvSpacing.xs),
+            ) {
+                groups.forEach { group ->
+                    GroupTab(
+                        name = group,
+                        selected = group == clickedGroup,
+                        onClick = { actions.onGroupChange(group) },
+                    )
                 }
-                items(channels, key = { it.id }) { channel ->
-                    ChannelItem(
+            }
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(MyTvSpacing.xs),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = MyTvSpacing.xxl),
+            ) {
+                itemsIndexed(channels, key = { _, channel -> channel.id }) { index, channel ->
+                    ChannelRow(
                         channel = channel,
                         selected = channel.id == state.selectedChannelId,
                         program = guide.currentAt(channel.id, nowMs)?.title,
+                        focusRequester = if (index == 0) firstFocus else null,
                         onSelect = { actions.onSelectChannel(channel.id) },
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GroupTab(
+    name: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(MyTvRadius.sm)
+    val modifier =
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                when {
+                    focused -> MyTvColors.surfaceElevated
+                    selected -> MyTvColors.surfaceElevated.copy(alpha = 0.9f)
+                    else -> Color.Transparent
+                },
+            )
+            .then(if (focused) Modifier.border(MyTvFocus.ringWidth, MyTvColors.focusRing, shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = MyTvSpacing.md, vertical = MyTvSpacing.sm)
+            .uiNode(id = "group.$name", role = "BUTTON", text = { name }, focused = focused)
+    Text(
+        text = name,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (selected || focused) MyTvColors.onSurface else MyTvColors.onSurfaceMuted,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ChannelRow(
+    channel: LiveChannelSummary,
+    selected: Boolean,
+    program: String?,
+    focusRequester: FocusRequester?,
+    onSelect: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(MyTvRadius.md)
+    val background =
+        when {
+            focused -> MyTvColors.surfaceElevated
+            selected -> MyTvColors.surfaceElevated.copy(alpha = 0.9f)
+            else -> MyTvColors.surface.copy(alpha = 0.55f)
+        }
+    val modifier =
+        Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .clip(shape)
+            .background(background)
+            .then(
+                if (selected) {
+                    Modifier.border(2.dp, MyTvColors.primary.copy(alpha = 0.8f), shape)
+                } else {
+                    Modifier
+                },
+            )
+            .then(if (focused) Modifier.border(MyTvFocus.ringWidth, MyTvColors.focusRing, shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .clickable(onClick = onSelect)
+            .semantics { contentDescription = "channel.${channel.id}" }
+            .uiNode(id = "channel.${channel.id}", role = "LIST_ITEM", text = { channel.name }, focused = focused)
+            .padding(horizontal = MyTvSpacing.md)
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(MyTvRadius.sm))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .padding(horizontal = MyTvSpacing.sm, vertical = MyTvSpacing.xs),
+        ) {
+            Text(
+                text = channel.name.take(2),
+                style = MaterialTheme.typography.labelSmall,
+                color = MyTvColors.onSurfaceMuted,
+            )
+        }
+        Spacer(modifier = Modifier.width(MyTvSpacing.md))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Text(
+                text = channel.name,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (selected || focused) MyTvColors.onSurface else MyTvColors.onSurfaceMuted,
+                maxLines = 1,
+            )
+            Text(
+                text = program ?: "暂无节目单",
+                style = MaterialTheme.typography.labelSmall,
+                color = MyTvColors.onSurfaceMuted,
+                maxLines = 1,
+            )
+        }
+        Text(
+            text = "${channel.lineCount} 线",
+            style = MaterialTheme.typography.labelSmall,
+            color = MyTvColors.onSurfaceMuted,
+        )
     }
 }
 
@@ -264,12 +532,7 @@ private fun ScopeChip(
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onToggle)
             .padding(horizontal = MyTvSpacing.md, vertical = MyTvSpacing.sm)
-            .uiNode(
-                id = "live.channelScope",
-                role = "BUTTON",
-                text = { label },
-                focused = focused,
-            )
+            .uiNode(id = "live.channelScope", role = "BUTTON", text = { label }, focused = focused)
     Text(
         text = label,
         style = MaterialTheme.typography.labelSmall,
@@ -279,26 +542,25 @@ private fun ScopeChip(
 }
 
 @Composable
-private fun GroupHeader(
-    groupName: String,
-    count: Int,
+private fun Clock(
+    nowMs: Long,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(top = MyTvSpacing.sm, bottom = 2.dp)
-                .uiNode(id = "group.$groupName", role = "TEXT", text = { groupName }, focusable = false),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val time =
+        Instant
+            .ofEpochMilli(nowMs)
+            .atZone(ZoneId.systemDefault())
+            .format(CLOCK_FORMAT)
+    val date =
+        Instant
+            .ofEpochMilli(nowMs)
+            .atZone(ZoneId.systemDefault())
+            .format(DATE_FORMAT)
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(text = time, style = MaterialTheme.typography.displaySmall, color = MyTvColors.onSurface)
+        Spacer(modifier = Modifier.width(MyTvSpacing.md))
         Text(
-            text = groupName,
-            style = MaterialTheme.typography.labelMedium,
-            color = MyTvColors.primary,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = "$count",
+            text = date,
             style = MaterialTheme.typography.labelSmall,
             color = MyTvColors.onSurfaceMuted,
         )
@@ -306,130 +568,48 @@ private fun GroupHeader(
 }
 
 @Composable
-private fun ChannelItem(
-    channel: LiveChannelSummary,
-    selected: Boolean,
-    program: String?,
-    onSelect: () -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(MyTvRadius.md)
-    val background =
-        when {
-            focused -> MyTvColors.surfaceElevated
-            selected -> MyTvColors.surfaceElevated.copy(alpha = 0.9f)
-            else -> Color.Transparent
-        }
-    val itemModifier =
-        Modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .clip(shape)
-            .background(background)
-            .then(
-                if (selected) {
-                    Modifier.border(2.dp, MyTvColors.primary.copy(alpha = 0.7f), shape)
-                } else {
-                    Modifier
-                },
-            )
-            .then(
-                if (focused) {
-                    Modifier.border(MyTvFocus.ringWidth, MyTvColors.focusRing, shape)
-                } else {
-                    Modifier
-                },
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onSelect)
-            .semantics { contentDescription = "channel.${channel.id}" }
-            .uiNode(id = "channel.${channel.id}", role = "LIST_ITEM", text = { channel.name }, focused = focused)
-            .padding(horizontal = MyTvSpacing.md)
-    Column(modifier = itemModifier, verticalArrangement = Arrangement.Center) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = channel.name,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (selected || focused) MyTvColors.onSurface else MyTvColors.onSurfaceMuted,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "${channel.lineCount} 线",
-                style = MaterialTheme.typography.labelSmall,
-                color = MyTvColors.onSurfaceMuted,
-            )
-        }
-        if (program != null) {
-            Text(
-                text = program,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (selected) MyTvColors.primary else MyTvColors.onSurfaceMuted,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ChannelInfoBar(
+private fun InfoCard(
     info: ChannelInfo,
     nowMs: Long,
-    insetStart: Dp,
-    onTogglePanel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val gradient =
-        Brush.horizontalGradient(
-            listOf(Color.Transparent, MyTvColors.background.copy(alpha = INFO_ALPHA)),
-        )
-    Row(
+    Column(
         modifier =
             modifier
-                .fillMaxWidth()
-                .padding(start = insetStart)
-                .background(gradient)
-                .padding(
-                    start = MyTvSpacing.xl,
-                    end = MyTvSpacing.xl,
-                    top = MyTvSpacing.lg,
-                    bottom = MyTvSpacing.md,
-                ),
-        verticalAlignment = Alignment.CenterVertically,
+                .width(CARD_WIDTH_DP)
+                .clip(RoundedCornerShape(MyTvRadius.lg))
+                .background(MyTvColors.surface.copy(alpha = PANEL_ALPHA))
+                .padding(MyTvSpacing.lg)
+                .uiNode(id = "live.infoCard", role = "PANEL", text = { info.channel?.name }, focusable = false),
+        verticalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = info.channel?.name ?: "暂无频道",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MyTvColors.onSurface,
-                    modifier =
-                        Modifier.uiNode(
-                            id = "player.nowPlaying",
-                            role = "TEXT",
-                            text = { info.channel?.name },
-                            focusable = false,
-                        ),
-                )
-                Spacer(modifier = Modifier.width(MyTvSpacing.md))
-                InfoTag(text = info.channel?.group ?: "直播", color = MyTvColors.primary)
-                if (info.state.lineTotal > 0) {
-                    Spacer(modifier = Modifier.width(MyTvSpacing.sm))
-                    InfoTag(
-                        text = "线路 ${info.state.lineIndex}/${info.state.lineTotal}",
-                        color = MyTvColors.onSurfaceMuted,
-                    )
-                }
-                info.state.videoWidth?.let { width ->
-                    info.state.videoHeight?.let { height ->
-                        Spacer(modifier = Modifier.width(MyTvSpacing.sm))
-                        InfoTag(text = "${width}x$height", color = MyTvColors.onSurfaceMuted)
-                    }
+        Text(
+            text = info.channel?.name ?: "暂无频道",
+            style = MaterialTheme.typography.titleLarge,
+            color = MyTvColors.onSurface,
+            modifier =
+                Modifier.uiNode(
+                    id = "player.nowPlaying",
+                    role = "TEXT",
+                    text = { info.channel?.name },
+                    focusable = false,
+                ),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
+            InfoTag(text = info.channel?.group ?: "直播", color = MyTvColors.primary)
+            info.state.videoWidth?.let { w ->
+                info.state.videoHeight?.let { h ->
+                    InfoTag(text = "${h}P", color = MyTvColors.onSurfaceMuted)
+                    InfoTag(text = "${w}x$h", color = MyTvColors.onSurfaceMuted)
                 }
             }
-            EpgLine(entry = info.current, nowMs = nowMs, prefix = "正在播出")
-            EpgLine(entry = info.next, nowMs = nowMs, prefix = "下一档")
+            if (info.state.lineTotal > 0) {
+                InfoTag(text = "线路 ${info.state.lineIndex}/${info.state.lineTotal}", color = MyTvColors.onSurfaceMuted)
+            }
         }
-        PanelToggleChip(onToggle = onTogglePanel)
+        EpgLine(entry = info.current, nowMs = nowMs, prefix = "正在播出")
+        EpgLine(entry = info.next, nowMs = nowMs, prefix = "下一档")
+        EpgProgressBar(current = info.current, next = info.next, nowMs = nowMs)
     }
 }
 
@@ -439,6 +619,7 @@ private fun PlayerStage(
     guide: EpgGuide,
     nowMs: Long,
     hasChannel: Boolean,
+    panelVisible: Boolean,
 ) {
     if (!hasChannel) {
         StageCard(title = "正在准备频道…", subtitle = "内置源加载中，稍候自动开播")
@@ -446,6 +627,9 @@ private fun PlayerStage(
     }
     if (state.errorCode != null) {
         ErrorPanel(state)
+        return
+    }
+    if (panelVisible) {
         return
     }
     if (state.overlayVisible || state.phase != SupervisorPhase.STABLE) {
@@ -475,10 +659,6 @@ private fun StageCard(
     }
 }
 
-/**
- * 换台遮挡：台名 + 线路 x/y + 阶段提示 + 目标频道节目。
- * 语义节点：overlay.root / overlay.channel / overlay.line / overlay.phase（供 AI 观察）。
- */
 @Composable
 private fun SwitchOverlay(
     state: LiveUiState,
@@ -580,21 +760,13 @@ private fun ErrorPanel(state: LiveUiState) {
                 modifier = Modifier.padding(top = MyTvSpacing.sm),
             )
             Text(
-                text = "可用 AI：POST /v1/actions {\"action\":\"switchLine\"} 或左侧换台",
+                text = "可用 AI：POST /v1/actions {\"action\":\"switchLine\"} 或按 OK 换台",
                 style = MaterialTheme.typography.labelSmall,
                 color = MyTvColors.onSurfaceMuted,
                 modifier = Modifier.padding(top = MyTvSpacing.md),
             )
         }
     }
-}
-
-private fun channelSummary(state: LiveUiState): String {
-    if (state.channels.isEmpty()) {
-        return "正在加载频道…"
-    }
-    val groups = state.channels.map { it.group ?: "其他" }.distinct().size
-    return "共 ${state.channels.size} 个频道 · $groups 个分组"
 }
 
 private fun SupervisorPhase.label(): String =
@@ -607,3 +779,6 @@ private fun SupervisorPhase.label(): String =
         SupervisorPhase.SWITCHING -> "切换线路"
         SupervisorPhase.RECOVERING -> "恢复中"
     }
+
+private val CLOCK_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd E")

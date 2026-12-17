@@ -42,8 +42,11 @@ fun NavRail(
     modifier: Modifier = Modifier,
 ) {
     val firstRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        firstRequester.requestFocus()
+    LaunchedEffect(selected) {
+        // 直播页由 LivePage 自己持有焦点（上下换台/OK 开面板），导航栏不要抢。
+        if (selected != NavSection.LIVE) {
+            runCatching { firstRequester.requestFocus() }
+        }
     }
 
     val railModifier =
@@ -51,18 +54,18 @@ fun NavRail(
             .fillMaxHeight()
             .width(MyTvLayout.navRailWidth)
             .background(MyTvColors.surface)
-            .padding(horizontal = MyTvSpacing.lg, vertical = MyTvSpacing.xl)
+            .padding(horizontal = MyTvSpacing.sm, vertical = MyTvSpacing.xl)
 
     Column(
         modifier = railModifier.semantics { contentDescription = "nav.rail" },
         verticalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val headerModifier = Modifier.padding(start = MyTvSpacing.sm, bottom = MyTvSpacing.lg)
         Text(
-            text = "电视直播",
-            style = MaterialTheme.typography.titleLarge,
-            color = MyTvColors.onSurfaceMuted,
-            modifier = headerModifier,
+            text = "MYTV",
+            style = MaterialTheme.typography.labelSmall,
+            color = MyTvColors.primary,
+            modifier = Modifier.padding(bottom = MyTvSpacing.md),
         )
         NavSection.entries.forEachIndexed { index, section ->
             NavItem(
@@ -112,11 +115,12 @@ private fun NavItem(
     Row(
         modifier = itemModifier,
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
         val textColor = if (selected || focused) MyTvColors.onSurface else MyTvColors.onSurfaceMuted
         Text(
             text = section.title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.labelMedium,
             color = textColor,
         )
     }

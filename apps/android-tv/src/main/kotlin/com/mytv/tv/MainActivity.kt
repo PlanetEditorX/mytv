@@ -1,10 +1,12 @@
 package com.mytv.tv
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Bundle
 import android.util.Log
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -23,6 +25,7 @@ import com.mytv.tv.live.PlayerSettings
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.ui.AppShell
+import com.mytv.tv.ui.LiveKeys
 import com.mytv.tv.vod.VodController
 import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvTheme
@@ -281,6 +284,17 @@ class MainActivity : ComponentActivity() {
         if (::vodController.isInitialized) {
             vodController.notifyUserInput()
         }
+    }
+
+    /** 直播页方向键：窗口级分发，避免 Compose 根节点无焦点时丢键。 */
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && ::vodController.isInitialized && !vodController.isActive()) {
+            if (LiveKeys.handleKey(event.keyCode)) {
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     /** 退到后台先暂停正在播的直播/影视，回前台只恢复由生命周期暂停的那一路。 */

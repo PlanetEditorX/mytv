@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,7 +32,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val PROGRESS_WIDTH_DP = 620.dp
 private val PROGRESS_HEIGHT_DP = 6.dp
 private const val PERCENT_MAX = 100
 private const val TAG_ALPHA = 0.08f
@@ -84,11 +82,14 @@ internal fun EpgLine(
 }
 
 @Composable
-internal fun PanelToggleChip(onToggle: () -> Unit) {
+internal fun PanelToggleChip(
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(MyTvRadius.pill)
-    val modifier =
-        Modifier
+    val chipModifier =
+        modifier
             .clip(shape)
             .background(if (focused) MyTvColors.surfaceElevated else MyTvColors.surface.copy(alpha = NODE_ALPHA))
             .border(1.dp, if (focused) MyTvColors.focusRing else MyTvColors.surfaceElevated, shape)
@@ -100,7 +101,7 @@ internal fun PanelToggleChip(onToggle: () -> Unit) {
         text = "频道列表",
         style = MaterialTheme.typography.labelSmall,
         color = MyTvColors.onSurface,
-        modifier = modifier,
+        modifier = chipModifier,
     )
 }
 
@@ -121,7 +122,7 @@ internal fun EpgProgressBar(
     Column(
         modifier =
             modifier
-                .width(PROGRESS_WIDTH_DP)
+                .fillMaxWidth()
                 .clip(RoundedCornerShape(MyTvRadius.md))
                 .background(MyTvColors.scrim)
                 .padding(MyTvSpacing.md)

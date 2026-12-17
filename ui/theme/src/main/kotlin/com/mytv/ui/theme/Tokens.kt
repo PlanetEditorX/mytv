@@ -124,7 +124,7 @@ object MyTvMotion {
 }
 
 object MyTvLayout {
-    val navRailWidth: Dp = 280.dp
+    val navRailWidth: Dp = 96.dp
     val navItemHeight: Dp = 68.dp
     val minTouchTarget: Dp = 48.dp
     val safeArea: Dp = 48.dp
