@@ -9,8 +9,8 @@ data class EpgEntry(
 )
 
 /**
- * XMLTV 解析：只取 programme 的 channel/start/stop 与 title/desc，
- * 够 P1 的「正在播出」展示；完整 EPG（多源合并、时区校正、去重）留到 P2。
+ * XMLTV 解析：只取 programme 的 channel/start/stop 与 title/desc。
+ * 多源合并、去重与时间轴对齐见 [EpgMerger]；时区校正（按源时区偏移重算）仍待 P2。
  */
 object XmltvParser {
     private val PROGRAMME = Regex("<programme\\b([^>]*)>(.*?)</programme>", RegexOption.DOT_MATCHES_ALL)
@@ -24,7 +24,8 @@ object XmltvParser {
                 ATTR.findAll(match.groupValues[1]).associate { it.groupValues[1] to it.groupValues[2] }
             val channelId = attrs["channel"] ?: return@mapNotNull null
             val start = attrs["start"]?.let { parseXmltvTime(it) } ?: return@mapNotNull null
-            val stop = attrs["stop"]?.let { parseXmltvTime(it) } ?: (start + DEFAULT_DURATION_MS)
+            val rawStop = attrs["stop"]?.let { parseXmltvTime(it) }
+            val stop = if (rawStop != null && rawStop > start) rawStop else start + DEFAULT_DURATION_MS
             val body = match.groupValues[2]
             val titleRaw = TITLE.find(body)?.groupValues?.get(1)?.trim()
             val title = titleRaw?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null

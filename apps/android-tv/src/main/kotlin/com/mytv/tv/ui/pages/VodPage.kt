@@ -28,9 +28,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -107,6 +110,8 @@ fun VodPage(
     var status by remember { mutableStateOf("加载中…") }
     var playingEpisode by remember { mutableStateOf(0) }
     var episodePage by remember { mutableStateOf(0) }
+    var episodeChipFocused by remember { mutableStateOf(false) }
+    var restoreEpisodeFocus by remember { mutableStateOf(false) }
     var lineSwitchAttempts by remember { mutableStateOf(0) }
     var sourceSwitchAttempts by remember { mutableStateOf(0) }
     var searchHits by remember { mutableStateOf<List<VodHit>>(emptyList()) }
@@ -132,6 +137,7 @@ fun VodPage(
 
     LaunchedEffect(selectedKey, activeLine) {
         episodePage = 0
+        restoreEpisodeFocus = false
     }
 
     // 自动连播/续播跨页时，选集区跟随到当前播放集所在页；仅浏览翻页不触发（keys 未变）
@@ -147,6 +153,23 @@ fun VodPage(
 
     // 每页独立滚动状态：翻页后回到该页第 1 集，而不是沿用上一页的横向偏移
     val episodeListState = remember(selectedKey, activeLine, episodePage) { LazyListState() }
+    val firstEpisodeFocus = remember(selectedKey, activeLine, episodePage) { FocusRequester() }
+
+    // 翻页焦点处理：焦点原本在选集按钮上时，翻页后落到新页第 1 集；焦点在页码按钮上时保持不动
+    val changeEpisodePage: (Int) -> Unit = { target ->
+        val nextPage = target.coerceIn(0, episodePageCount - 1)
+        if (nextPage != episodePage) {
+            restoreEpisodeFocus = episodeChipFocused
+            episodePage = nextPage
+        }
+    }
+    LaunchedEffect(episodePage) {
+        if (restoreEpisodeFocus) {
+            restoreEpisodeFocus = false
+            withFrameNanos { }
+            runCatching { firstEpisodeFocus.requestFocus() }
+        }
+    }
 
     val postPlay: (String, String, String, String, String, Int, Long?) -> Unit =
         { url, title, key, pluginId, itemId, line, startAt ->
@@ -769,12 +792,12 @@ fun VodPage(
                                 PlaybackControl(
                                     id = "vod.episodes.prev",
                                     label = "上一页",
-                                    onSelect = { episodePage = (episodePage - 1).coerceAtLeast(0) },
+                                    onSelect = { changeEpisodePage(episodePage - 1) },
                                 )
                                 PlaybackControl(
                                     id = "vod.episodes.next",
                                     label = "下一页",
-                                    onSelect = { episodePage = (episodePage + 1).coerceAtMost(episodePageCount - 1) },
+                                    onSelect = { changeEpisodePage(episodePage + 1) },
                                 )
                             }
                         }
@@ -785,6 +808,9 @@ fun VodPage(
                             items(pageEpisodes) { index ->
                                 EpisodeChip(
                                     index = index,
+                                    focusRequester =
+                                        if (index == pageEpisodes.firstOrNull()) firstEpisodeFocus else null,
+                                    onFocusChanged = { episodeChipFocused = it },
                                     onClick = {
                                         val source = activeSource ?: return@EpisodeChip
                                         playEpisode(current, source, index, activeLine, null, true)
@@ -1049,6 +1075,8 @@ private fun PosterCard(
 private fun EpisodeChip(
     index: Int,
     onClick: () -> Unit,
+    focusRequester: FocusRequester? = null,
+    onFocusChanged: (Boolean) -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(MyTvRadius.sm)
@@ -1061,10 +1089,14 @@ private fun EpisodeChip(
     val modifier =
         Modifier
             .width(88.dp)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .clip(shape)
             .background(MyTvColors.surface)
             .then(ring)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                onFocusChanged(it.isFocused)
+            }
             .clickable(onClick = onClick)
             .padding(vertical = MyTvSpacing.sm)
             .uiNode(id = "vod.episode.$index", role = "BUTTON", text = { "第 $index 集" }, focused = focused)

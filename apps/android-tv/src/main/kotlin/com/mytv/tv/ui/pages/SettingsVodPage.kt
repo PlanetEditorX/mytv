@@ -30,11 +30,35 @@ internal fun SettingsVodPage(onBack: () -> Unit) {
     val epgLabel = EpgHost.sourceLabel
     val epgCount = EpgHost.guide.size
     var configStatus by remember { mutableStateOf("") }
-    var epgUrl by remember { mutableStateOf(EpgHost.savedUrl() ?: "") }
+    var epgUrl by remember { mutableStateOf(EpgHost.savedUrls().joinToString(" ")) }
     var epgStatus by remember { mutableStateOf("") }
     val backFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { backFocus.requestFocus() } }
     val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    // 支持一次配置多个 EPG 源（空格/逗号/换行分隔），按输入顺序作为合并优先级。
+    val submitEpg: (String) -> Unit = { raw ->
+        val urls = parseEpgUrls(raw)
+        if (urls.isEmpty()) {
+            epgStatus = "请输入 EPG（XMLTV）地址"
+        } else {
+            epgStatus = "正在加载 ${urls.size} 个 EPG 源…"
+            thread(name = "settings-epg") {
+                val result =
+                    runCatching {
+                        val results = EpgHost.refreshAll(urls)
+                        EpgHost.formatSummary(results, EpgHost.guide.size, EpgHost.droppedDuplicates)
+                    }
+                mainHandler.post {
+                    epgStatus =
+                        result.fold(
+                            { summary -> summary },
+                            { error -> "加载失败：${error.message ?: "未知错误"}" },
+                        )
+                }
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -146,53 +170,19 @@ internal fun SettingsVodPage(onBack: () -> Unit) {
                     spec =
                         SystemTextFieldSpec(
                             nodeId = "settings.epgField",
-                            label = "EPG 地址（XMLTV）",
+                            label = "EPG 地址（XMLTV，可多个源）",
                             prefix = "settings.kb",
-                            placeholder = "http://…/epg.xml",
+                            placeholder = "http://…/epg.xml 多个地址用空格分隔",
                         ),
                     value = epgUrl,
                     onValueChange = { epgUrl = it },
-                    onSubmit = { value ->
-                        val url = value.trim()
-                        if (url.isEmpty()) {
-                            epgStatus = "请输入 EPG（XMLTV）地址"
-                        } else {
-                            epgStatus = "正在加载节目单…"
-                            thread(name = "settings-epg") {
-                                val result = runCatching { EpgHost.refresh(url) }
-                                mainHandler.post {
-                                    epgStatus =
-                                        result.fold(
-                                            { count -> "已加载 $count 条节目" },
-                                            { error -> "加载失败：${error.message ?: "未知错误"}" },
-                                        )
-                                }
-                            }
-                        }
-                    },
+                    onSubmit = { value -> submitEpg(value) },
                 )
                 SettingsButtonRow {
                     SettingsButton(
                         label = "保存并加载",
                         nodeId = "settings.epg.save",
-                        onClick = {
-                            val url = epgUrl.trim()
-                            if (url.isEmpty()) {
-                                epgStatus = "请输入 EPG（XMLTV）地址"
-                            } else {
-                                epgStatus = "正在加载节目单…"
-                                thread(name = "settings-epg") {
-                                    val result = runCatching { EpgHost.refresh(url) }
-                                    mainHandler.post {
-                                        epgStatus =
-                                            result.fold(
-                                                { count -> "已加载 $count 条节目" },
-                                                { error -> "加载失败：${error.message ?: "未知错误"}" },
-                                            )
-                                    }
-                                }
-                            }
-                        },
+                        onClick = { submitEpg(epgUrl) },
                         tone = SettingsTone.ACCENT,
                     )
                     SettingsButton(
@@ -224,3 +214,10 @@ internal fun SettingsVodPage(onBack: () -> Unit) {
         }
     }
 }
+
+/** 解析 EPG 地址输入框：支持空格/逗号/分号/换行分隔的多个 URL，去重并保持顺序（顺序即合并优先级）。 */
+private fun parseEpgUrls(raw: String): List<String> =
+    raw.split(Regex("[\\s,，;；]+"))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()

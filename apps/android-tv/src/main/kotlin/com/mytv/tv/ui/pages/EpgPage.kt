@@ -99,24 +99,35 @@ fun EpgPage(
     LaunchedEffect(Unit) {
         while (true) {
             delay(AUTO_REFRESH_MS)
-            val url = EpgHost.savedUrl() ?: continue
+            val urls = EpgHost.savedUrls()
+            if (urls.isEmpty()) {
+                continue
+            }
             status = "自动刷新节目单…"
             thread(name = "epg-auto-refresh") {
-                val count = runCatching { EpgHost.refresh(url) }.getOrNull()
-                status = if (count == null) "自动刷新失败，继续使用上次数据" else "已自动刷新 $count 条节目"
+                val summary =
+                    runCatching {
+                        val results = EpgHost.refreshAll(urls)
+                        EpgHost.formatSummary(results, EpgHost.guide.size, EpgHost.droppedDuplicates)
+                    }.getOrNull()
+                status = if (summary == null) "自动刷新失败，继续使用上次数据" else "已自动刷新：$summary"
             }
         }
     }
 
     val refresh: () -> Unit = {
-        val url = EpgHost.savedUrl()
-        if (url.isNullOrBlank()) {
+        val urls = EpgHost.savedUrls()
+        if (urls.isEmpty()) {
             status = "未配置 EPG 地址，可在「设置 → 影视与节目单」配置"
         } else {
             status = "刷新节目单…"
             thread(name = "epg-refresh") {
-                val count = runCatching { EpgHost.refresh(url) }.getOrNull()
-                status = if (count == null) "刷新失败，继续使用上次数据" else "已刷新 $count 条节目"
+                val summary =
+                    runCatching {
+                        val results = EpgHost.refreshAll(urls)
+                        EpgHost.formatSummary(results, EpgHost.guide.size, EpgHost.droppedDuplicates)
+                    }.getOrNull()
+                status = if (summary == null) "刷新失败，继续使用上次数据" else "已刷新：$summary"
             }
         }
     }

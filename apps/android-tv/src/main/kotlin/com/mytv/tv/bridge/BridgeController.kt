@@ -358,19 +358,37 @@ class BridgeController(
             actionError(startedAt, "E_INTERNAL", error.message ?: "reset failed")
         }
 
+    /** {"url":"http://…/epg.xml"} 单源，或 {"urls":["a.xml","b.xml"]} 多源（按顺序优先，合并去重）。 */
     private fun doSetEpg(
         args: JsonObject?,
         startedAt: Long,
     ): BridgeResponse {
-        val url = args.arg("url")
-        if (url == null) {
-            return actionError(startedAt, "E_BAD_REQUEST", "missing args.url")
+        val urls =
+            (args?.get("urls") as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+        val single = args.arg("url")?.trim()?.takeIf { it.isNotEmpty() }
+        val targets = urls.ifEmpty { listOfNotNull(single) }
+        if (targets.isEmpty()) {
+            return actionError(startedAt, "E_BAD_REQUEST", "missing args.url or args.urls")
         }
         return try {
-            val count = EpgHost.refresh(url)
-            Log.i(TAG, "epg loaded: $count programmes from $url")
+            val results = EpgHost.refreshAll(targets)
+            val count = EpgHost.guide.size
+            Log.i(TAG, "epg loaded: $count programmes from ${targets.size} source(s)")
             val took = System.currentTimeMillis() - startedAt
-            BridgeResponse.json("""{"ok":true,"tookMs":$took,"programmes":$count}""")
+            val sourcesJson =
+                results.joinToString(prefix = "[", postfix = "]", separator = ",") { source ->
+                    val error = source.error?.let { BridgeJson.str(it) } ?: "null"
+                    val url = BridgeJson.str(source.url)
+                    val ok = BridgeJson.bool(source.ok)
+                    """{"url":$url,"count":${source.count},"ok":$ok,"error":$error}"""
+                }
+            val payload =
+                """{"ok":true,"tookMs":$took,"programmes":$count,""" +
+                    """"dropped":${EpgHost.droppedDuplicates},"sources":$sourcesJson}"""
+            BridgeResponse.json(payload)
         } catch (error: Exception) {
             actionError(startedAt, "E_OFFLINE", error.message ?: "epg fetch failed")
         }
