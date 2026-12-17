@@ -68,6 +68,9 @@ jobs:
       - name: MCP server tests
         working-directory: tools/ai-bridge-mcp
         run: npm test
+      - name: Static market build tests
+        working-directory: tools/market
+        run: npm test
 
   release-apk:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')

@@ -1,0 +1,16 @@
+{
+  "name": "@mytv/market",
+  "version": "0.1.0",
+  "description": "mytv 静态插件市场构建工具：校验 .tvp、生成并签名 index.json（market/ 目录托管在 GitHub）",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "mytv-market-build": "build.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/build.test.mjs"
+  }
+}

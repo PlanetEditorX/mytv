@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": 1797475211839,
+  "plugins": [
+    {
+      "id": "com.mytv.demodb",
+      "name": "演示片库",
+      "version": "0.1.0",
+      "description": "内置静态片库，用于影视页 P3 联调（不访问网络）",
+      "download": "packages/com.mytv.demodb-0.1.0.tvp",
+      "sha256": "a46ad51849f0e49555476e3c330b75b7c8c08c2432e430beb47d3025be6fad7b",
+      "size": 4379,
+      "contentHash": "a0517f48e6c9c8206dc9ff35335b309dac94988c7145dcfa4db1778f7954285a"
+    },
+    {
+      "id": "com.mytv.douban",
+      "name": "豆瓣推荐",
+      "version": "0.2.0",
+      "description": "豆瓣移动端推荐 / 搜索 / 详情（仅元数据，不提供播放地址；播放需配合内容源插件）",
+      "download": "packages/com.mytv.douban-0.2.0.tvp",
+      "sha256": "cd55a62d9a37f1ac996ca8ab2ddea4c9ad92d5dca91914db4f07a5678b37e174",
+      "size": 9231,
+      "contentHash": "dbde5976f2042a6be5b3ba177f5de230b46987290cb5847d65b288d5361b713a"
+    },
+    {
+      "id": "com.mytv.netcheck",
+      "name": "网络探测",
+      "version": "0.1.0",
+      "description": "验证 ctx.http.getAll 并发与白名单（仅访问 Apple 测试流 CDN）",
+      "download": "packages/com.mytv.netcheck-0.1.0.tvp",
+      "sha256": "c6964898429046322e7fcc1e5fecdda448f32a178968de8fa3a5ee057a69d1de",
+      "size": 1698,
+      "contentHash": "fe2930a30d761c90bf04f0e67c585a011063f7171dacabdc51bb8964dc106dc1"
+    },
+    {
+      "id": "com.mytv.sample",
+      "name": "示例内容源",
+      "version": "0.1.0",
+      "description": "用于本地联调与 CLI 验证的示例插件，数据全部来自 fixtures",
+      "download": "packages/com.mytv.sample-0.1.0.tvp",
+      "sha256": "b80c49e531f859cfbb1b054db31c08929058bb10779cb816e15b717a95a23538",
+      "size": 4941,
+      "contentHash": "97af3b0b98293efff67866b15bb52e2e126de5d2febd044a719854ea5e394cb6"
+    },
+    {
+      "id": "com.mytv.tvbox",
+      "name": "TVBox 内容源",
+      "version": "0.2.1",
+      "description": "展开 TVBox 配置（单仓/多仓，最多 3 层），跳过 spider/clan://，聚合 CMS 采集站的搜索、详情、选集与播放",
+      "download": "packages/com.mytv.tvbox-0.2.1.tvp",
+      "sha256": "4aab16b5c9eb068131ef4941c0b33c1c40c18aa1c90fe0f499eff676813f7ca5",
+      "size": 19329,
+      "contentHash": "a6d881908b21739f5c88445e9294531f88d536d6cc66b2adae7844cb4efa9fd5"
+    }
+  ],
+  "signature": "ed25519:ahivXKruqnaA91JthgzfJJC9cYStIKCKuEaEC5AqX4Ib7b0iCdM3jknZLoXHUtPtxtq3vxR/MV6VHa0PE3+NAw=="
+}

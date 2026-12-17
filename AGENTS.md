@@ -8,6 +8,10 @@
 - 本仓库：`D:\mytv`；远端 `git@github.com:PlanetEditorX/mytv.git`（SSH 免密，可直接 push）。
 - 构建机：`root@192.168.1.190`，源码目录 `/root/work/mytv`（**不是共享目录，改完必须同步**）。
 - 实机：`192.168.1.11:5555`（Android 9 / armeabi-v7a / **有线 eth0**）。
+- 插件市场（无服务器，纯静态）：仓库 `main` 分支 `market/`（`index.json` + `packages/*.tvp`），
+  索引地址 `https://raw.githubusercontent.com/PlanetEditorX/mytv/main/market/index.json`（备选 jsDelivr `https://cdn.jsdelivr.net/gh/PlanetEditorX/mytv@main/market/index.json`）。
+  构建：190 上 `bash tools/market/publish.sh`（打包+校验+签名索引，私钥 `/root/.mytv/plugin-signing.pem`），
+  再把 `market/` 拉回本地 commit+push main；工具与流程见 `tools/market/README.md`。
 - 旧项目参考（只抄算法，不抄架构）：`D:\merge_iptv\mytv-node`。
 
 ## 2. 标准循环（改完代码必走）
