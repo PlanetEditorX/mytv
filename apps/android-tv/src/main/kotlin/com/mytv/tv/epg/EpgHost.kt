@@ -12,6 +12,8 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * EPG 源管理：支持多个远程 XMLTV URL（列表顺序即优先级），逐源下载解析后由 [EpgMerger] 合并去重。
@@ -42,6 +44,10 @@ object EpgHost {
         private set
 
     var sourceLabel: String by mutableStateOf("未配置（演示数据）")
+        private set
+
+    /** 源时区与设备时区不一致时的提示；一致或未知时为 null。 */
+    var offsetWarning: String? by mutableStateOf(null)
         private set
 
     /** 最近一次刷新的逐源结果（顺序与配置一致），供 UI 与 settingsInfo 展示。 */
@@ -100,6 +106,7 @@ object EpgHost {
         droppedDuplicates = merged.dropped
         lastResults = results
         sourceLabel = buildLabel(ok.map { it.url }, results.count { !it.ok })
+        updateOffsetWarning(ok.mapNotNull { it.text })
         saveUrls(cleaned)
         return results
     }
@@ -120,6 +127,7 @@ object EpgHost {
                 urls.firstOrNull() ?: "本地缓存"
             }
         lastResults = emptyList()
+        updateOffsetWarning(readCachedTexts())
         return guide.size
     }
 
@@ -130,8 +138,33 @@ object EpgHost {
         sourceLabel = "未配置（演示数据）"
         lastResults = emptyList()
         droppedDuplicates = 0
+        offsetWarning = null
         context?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             ?.edit()?.remove(KEY_URLS)?.remove(KEY_URL)?.apply()
+    }
+
+    /** 源时区与设备当前时区不一致时给出提示（按分钟比较，多源时列出所有不一致的偏移）。 */
+    private fun updateOffsetWarning(texts: List<String>) {
+        val offsets = texts.mapNotNull { XmltvParser.detectOffsetMinutes(it) }.distinct()
+        if (offsets.isEmpty()) {
+            offsetWarning = null
+            return
+        }
+        val deviceOffset = ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds / SECONDS_PER_MINUTE
+        val mismatched = offsets.filter { it != deviceOffset }
+        offsetWarning =
+            if (mismatched.isEmpty()) {
+                null
+            } else {
+                "EPG 源时区 ${mismatched.joinToString("/") { formatOffset(it) }} 与设备 " +
+                    "${formatOffset(deviceOffset)} 不一致，节目时间可能偏移"
+            }
+    }
+
+    private fun formatOffset(minutes: Int): String {
+        val sign = if (minutes < 0) "-" else "+"
+        val abs = kotlin.math.abs(minutes)
+        return "%s%02d:%02d".format(sign, abs / MINUTES_PER_HOUR, abs % MINUTES_PER_HOUR)
     }
 
     /** UI 状态文案：合并条数 + 成功源数 + 去重数 + 失败源明细。 */
@@ -209,6 +242,27 @@ object EpgHost {
         return if (entries.isEmpty()) emptyList() else listOf(entries)
     }
 
+    /** 缓存源原始文本（按优先级），用于时区检测；解析失败的缓存跳过。 */
+    private fun readCachedTexts(): List<String> {
+        val indexed =
+            cacheDir?.listFiles()
+                ?.filter { it.name.startsWith(CACHE_PREFIX) && it.name.endsWith(".xml") }
+                ?.sortedBy { it.name.removePrefix(CACHE_PREFIX).removeSuffix(".xml").toIntOrNull() ?: Int.MAX_VALUE }
+                ?.map { it.readText() }
+                ?.filter { XmltvParser.parse(it).isNotEmpty() }
+                .orEmpty()
+        if (indexed.isNotEmpty()) {
+            return indexed
+        }
+        return legacyCachedTexts()
+    }
+
+    private fun legacyCachedTexts(): List<String> {
+        val legacy = context?.let { File(it.filesDir, LEGACY_CACHE) }?.takeIf { it.isFile } ?: return emptyList()
+        val text = legacy.readText()
+        return if (XmltvParser.parse(text).isEmpty()) emptyList() else listOf(text)
+    }
+
     private fun saveUrls(urls: List<String>) {
         context?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             ?.edit()
@@ -273,4 +327,6 @@ object EpgHost {
     private const val TIMEOUT_MS = 15_000
     private const val HTTP_OK_MIN = 200
     private const val HTTP_OK_MAX = 299
+    private const val SECONDS_PER_MINUTE = 60
+    private const val MINUTES_PER_HOUR = 60
 }

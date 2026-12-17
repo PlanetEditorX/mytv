@@ -49,6 +49,20 @@ class XmltvParserTest {
     }
 
     @Test
+    fun detectsSourceTimezoneOffset() {
+        assertEquals(480, XmltvParser.detectOffsetMinutes(sample))
+        val negative =
+            """
+            <tv>
+              <programme start="20251214190000 -0500" channel="x"><title>t</title></programme>
+            </tv>
+            """.trimIndent()
+        assertEquals(-300, XmltvParser.detectOffsetMinutes(negative))
+        assertNull(XmltvParser.detectOffsetMinutes("<tv></tv>"))
+        assertNull(XmltvParser.detectOffsetMinutes(""))
+    }
+
+    @Test
     fun guideFindsCurrentAndNext() {
         val entries = XmltvParser.parse(sample)
         val guide = EpgGuide(entries)

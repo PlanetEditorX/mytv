@@ -199,6 +199,20 @@ fun EpgPage(
                 )
             }
         }
+        EpgHost.offsetWarning?.let { warning ->
+            Text(
+                text = warning,
+                style = MaterialTheme.typography.labelSmall,
+                color = MyTvColors.warning,
+                modifier =
+                    Modifier.uiNode(
+                        id = "epg.warning",
+                        role = "TEXT",
+                        text = { warning },
+                        focusable = false,
+                    ),
+            )
+        }
         Row(
             modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.lg),

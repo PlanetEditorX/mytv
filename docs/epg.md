@@ -57,6 +57,10 @@ POST /v1/actions {"action":"resetEpg"}
 - 多天翻看：`epg.day.prev`（前一天）/`epg.day.today`（今天）/`epg.day.next`（后一天）+
   `epg.day.label`（如「明天 · 12-18 周五」），范围限制在昨天/今天/明天；
   非今天的频道行显示「首档」和「当日共 N 档」，不再显示「正在播出」。
+- 时区告警：`epg.warning`（仅不一致时出现）。`XmltvParser.detectOffsetMinutes` 读取源第一个带时区的
+  `start`，与设备当前时区（`ZoneId.systemDefault`）比较；多源时列出所有不一致的偏移，例如
+  「EPG 源时区 +09:00 与设备 +08:00 不一致，节目时间可能偏移」。刷新与启动读缓存时都会重新判定。
+  单测：`XmltvParserTest.detectsSourceTimezoneOffset`。
 
 ## 演示回退
 
@@ -92,4 +96,4 @@ App 重启后 `mytv_epg.xml` 的 `epgUrls` 持久化生效（离线直接读 `ep
 
 ## 待办
 
-- 服务器时区与设备时区不一致时的告警
+- （已完成）服务器时区与设备时区不一致时的告警 → `epg.warning`

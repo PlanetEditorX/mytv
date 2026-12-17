@@ -17,6 +17,7 @@ object XmltvParser {
     private val ATTR = Regex("([a-zA-Z-]+)=\"([^\"]*)\"")
     private val TITLE = Regex("<title[^>]*>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
     private val DESC = Regex("<desc[^>]*>(.*?)</desc>", RegexOption.DOT_MATCHES_ALL)
+    private val START_WITH_OFFSET = Regex("start=\"[0-9]{14}\\s+([+-][0-9]{4})\"")
 
     fun parse(text: String): List<EpgEntry> =
         PROGRAMME.findAll(text).mapNotNull { match ->
@@ -32,6 +33,13 @@ object XmltvParser {
             val description = DESC.find(body)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
             EpgEntry(channelId, title, start, stop, description)
         }.toList()
+
+    /** 源文件声明的时区偏移（分钟），取第一个带时区的 start；没有则返回 null。 */
+    fun detectOffsetMinutes(text: String): Int? {
+        val raw = START_WITH_OFFSET.find(text)?.groupValues?.get(1) ?: return null
+        val ms = parseOffsetMs(raw) ?: return null
+        return (ms / 60_000L).toInt()
+    }
 
     /** "20251214200000 +0800" -> epoch ms；缺省时区按 UTC 处理。 */
     fun parseXmltvTime(raw: String): Long? {
