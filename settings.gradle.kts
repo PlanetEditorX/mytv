@@ -33,5 +33,6 @@ include(
     ":platform:player-android",
     ":ui:theme",
     ":node-service",
+    ":ijkplayer-java",
     ":apps:android-tv",
 )

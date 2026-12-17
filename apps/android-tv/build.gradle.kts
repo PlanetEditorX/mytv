@@ -79,6 +79,7 @@ dependencies {
     implementation(project(":platform:player-android"))
     implementation(project(":ui:theme"))
     implementation(project(":node-service"))
+    implementation(project(":ijkplayer-java"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

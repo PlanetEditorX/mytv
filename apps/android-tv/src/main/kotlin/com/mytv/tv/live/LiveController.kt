@@ -6,7 +6,7 @@ import com.mytv.core.live.SupervisorDecision
 import com.mytv.core.live.SupervisorOutput
 import com.mytv.core.model.PlaybackFacts
 import com.mytv.feature.live.LiveSession
-import com.mytv.platform.player.ExoLivePlayer
+import com.mytv.platform.player.LivePlayer
 
 /**
  * 把监督器决策落到播放器上：Play/Reload → prepare；ShowError → 停播并等待退避。
@@ -14,7 +14,7 @@ import com.mytv.platform.player.ExoLivePlayer
  */
 class LiveController(
     private val session: LiveSession,
-    private val player: ExoLivePlayer,
+    private val player: LivePlayer,
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var retryScheduled = false

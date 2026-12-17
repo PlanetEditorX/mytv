@@ -32,7 +32,7 @@ import com.mytv.core.model.PlaybackFacts
 class ExoLivePlayer(
     private val context: Context,
     private val onFacts: (PlaybackFacts) -> Unit,
-) {
+) : LivePlayer {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
     private var firstFrameAtMs: Long? = null
@@ -62,7 +62,7 @@ class ExoLivePlayer(
      * 切页时从旧 parent 摘下再挂到新页面，避免两个 Surface 抢解码器。
      */
     @OptIn(UnstableApi::class)
-    fun surfaceView(context: Context): View {
+    override fun surfaceView(context: Context): View {
         val view =
             surface ?: PlayerView(context).apply {
                 useController = false
@@ -86,7 +86,7 @@ class ExoLivePlayer(
         }
 
     @OptIn(UnstableApi::class)
-    fun play(url: String) {
+    override fun play(url: String) {
         release()
         firstFrameAtMs = null
         lastError = null
@@ -130,7 +130,7 @@ class ExoLivePlayer(
         mainHandler.post(ticker)
     }
 
-    fun pause() {
+    override fun pause() {
         player?.pause()
     }
 
@@ -142,15 +142,15 @@ class ExoLivePlayer(
 
     fun currentPositionMs(): Long = player?.currentPosition ?: 0L
 
-    fun resume() {
+    override fun resume() {
         player?.play()
     }
 
-    fun stop() {
+    override fun stop() {
         release()
     }
 
-    fun release() {
+    override fun release() {
         mainHandler.removeCallbacks(ticker)
         surface?.player = null
         player?.release()

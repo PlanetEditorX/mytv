@@ -15,9 +15,11 @@ import com.mytv.core.diagnostics.DiagnosticsLog
 import com.mytv.core.protocol.ProtocolJson
 import com.mytv.feature.live.LiveSession
 import com.mytv.platform.player.ExoLivePlayer
+import com.mytv.platform.player.LivePlayer
 import com.mytv.tv.bridge.BridgeController
 import com.mytv.tv.epg.EpgHost
 import com.mytv.tv.live.LiveController
+import com.mytv.tv.live.PlayerSettings
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.ui.AppShell
@@ -35,6 +37,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var bridge: BridgeController
     private lateinit var session: LiveSession
     private lateinit var player: ExoLivePlayer
+    private lateinit var livePlayer: LivePlayer
     private lateinit var controller: LiveController
     private lateinit var vodController: VodController
     private lateinit var sourceRepository: SourceRepository
@@ -64,7 +67,11 @@ class MainActivity : ComponentActivity() {
                     controller.onPlayerFacts(facts)
                 }
             }
-        controller = LiveController(session, player)
+        livePlayer =
+            PlayerSettings.createLivePlayer(this, player) { facts ->
+                controller.onPlayerFacts(facts)
+            }
+        controller = LiveController(session, livePlayer)
         vodController = VodController(this, player)
         registerNetworkCallback()
 
@@ -95,6 +102,7 @@ class MainActivity : ComponentActivity() {
                     controller = controller,
                     vodController = vodController,
                     player = player,
+                    livePlayer = livePlayer,
                     bridge = bridge,
                     sourceRepository = sourceRepository,
                     onToggleChannelScope = ::toggleChannelScope,

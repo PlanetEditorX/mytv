@@ -41,7 +41,7 @@ import com.mytv.core.epg.EpgGuide
 import com.mytv.core.live.SupervisorPhase
 import com.mytv.feature.live.LiveChannelSummary
 import com.mytv.feature.live.LiveUiState
-import com.mytv.platform.player.ExoLivePlayer
+import com.mytv.platform.player.LivePlayer
 import com.mytv.tv.epg.EpgDemo
 import com.mytv.tv.epg.EpgHost
 import com.mytv.tv.live.LiveController
@@ -79,7 +79,7 @@ private data class ChannelInfo(
 fun LivePage(
     controller: LiveController,
     state: LiveUiState,
-    player: ExoLivePlayer,
+    player: LivePlayer,
     onToggleChannelScope: () -> Unit = {},
 ) {
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }

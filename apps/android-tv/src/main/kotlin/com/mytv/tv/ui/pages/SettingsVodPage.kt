@@ -15,6 +15,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.mytv.tv.epg.EpgHost
+import com.mytv.tv.live.PlayerSettings
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.ui.uiNode
 import com.mytv.ui.theme.MyTvColors
@@ -72,6 +73,9 @@ internal fun SettingsVodPage(onBack: () -> Unit) {
                 onBack = onBack,
                 backFocusRequester = backFocus,
             )
+        }
+        item(key = "vod.playerCore") {
+            PlayerCoreCard()
         }
         item(key = "vod.tvbox") {
             SettingsCard {
@@ -211,6 +215,46 @@ internal fun SettingsVodPage(onBack: () -> Unit) {
                     )
                 }
             }
+        }
+    }
+}
+
+/** 直播播放内核：Media3 / IJK，切换后需重启应用（播放器在启动时创建）。 */
+@Composable
+private fun PlayerCoreCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var core by remember { mutableStateOf(PlayerSettings.liveCore(context)) }
+    SettingsCard {
+        SettingsCardTitle(text = "直播播放内核", nodeId = "settings.playerCore.section")
+        Text(
+            text = "当前：${PlayerSettings.label(core)} · 切换后重启应用生效",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MyTvColors.onSurfaceMuted,
+            modifier =
+                Modifier.uiNode(
+                    id = "settings.playerCore.status",
+                    role = "TEXT",
+                    text = { PlayerSettings.label(core) },
+                    focusable = false,
+                ),
+        )
+        SettingsButtonRow {
+            SettingsButton(
+                label = "Media3（默认）",
+                nodeId = "settings.playerCore.media3",
+                onClick = {
+                    PlayerSettings.setLiveCore(context, PlayerSettings.MEDIA3)
+                    core = PlayerSettings.MEDIA3
+                },
+            )
+            SettingsButton(
+                label = "IJK（兼容/软解）",
+                nodeId = "settings.playerCore.ijk",
+                onClick = {
+                    PlayerSettings.setLiveCore(context, PlayerSettings.IJK)
+                    core = PlayerSettings.IJK
+                },
+            )
         }
     }
 }

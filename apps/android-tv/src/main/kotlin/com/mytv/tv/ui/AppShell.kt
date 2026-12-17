@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import com.mytv.feature.live.LiveSession
 import com.mytv.feature.live.LiveUiState
 import com.mytv.platform.player.ExoLivePlayer
+import com.mytv.platform.player.LivePlayer
 import com.mytv.tv.bridge.BridgeController
 import com.mytv.tv.live.LiveController
 import com.mytv.tv.source.SourceRepository
@@ -38,6 +39,7 @@ fun AppShell(
     controller: LiveController,
     vodController: VodController,
     player: ExoLivePlayer,
+    livePlayer: LivePlayer,
     bridge: BridgeController,
     sourceRepository: SourceRepository,
     onToggleChannelScope: () -> Unit,
@@ -77,7 +79,7 @@ fun AppShell(
                     LivePage(
                         controller = controller,
                         state = liveState,
-                        player = player,
+                        player = livePlayer,
                         onToggleChannelScope = onToggleChannelScope,
                     )
                 NavSection.EPG ->
