@@ -24,6 +24,35 @@ class LiveController(
     private var lastChannelId: String? = null
     private var pendingAutoHop = false
     private var pendingReason: String? = null
+    private var webUrl: String? = null
+    private var webStartedAtMs = 0L
+    private var webPlaying = false
+
+    /** webview:// 线路由 WebView 渲染，这里合成推进中的播放事实，让监督器进入 STABLE。 */
+    private val webTicker =
+        object : Runnable {
+            override fun run() {
+                if (webUrl == null) {
+                    return
+                }
+                val elapsed = (now() - webStartedAtMs).coerceAtLeast(0L)
+                handle(
+                    session.onFacts(
+                        PlaybackFacts(
+                            positionMs = elapsed,
+                            bufferedMs = elapsed,
+                            isPlaying = webPlaying,
+                            firstFrameAtMs = webStartedAtMs,
+                            frameAgeMs = 0L,
+                        ),
+                        now(),
+                    ),
+                )
+                if (webUrl != null) {
+                    handler.postDelayed(this, WEB_TICK_MS)
+                }
+            }
+        }
 
     private val retryRunnable =
         Runnable {
@@ -44,12 +73,14 @@ class LiveController(
         }
 
     fun selectChannel(channelId: String) {
+        stopWeb()
         lastChannelId = channelId
         cancelRetry()
         handle(session.selectChannel(channelId, now()))
     }
 
     fun switchLine(lineId: String) {
+        stopWeb()
         cancelRetry()
         handle(session.switchLine(lineId, now()))
     }
@@ -67,15 +98,24 @@ class LiveController(
     }
 
     fun release() {
+        stopWeb()
         cancelRetry()
         player.release()
     }
 
     fun pause() {
+        if (webUrl != null) {
+            webPlaying = false
+            return
+        }
         player.pause()
     }
 
     fun resume() {
+        if (webUrl != null) {
+            webPlaying = true
+            return
+        }
         player.resume()
     }
 
@@ -84,6 +124,7 @@ class LiveController(
 
     /** 换源时清空当前播放与重试调度。 */
     fun reset() {
+        stopWeb()
         cancelRetry()
         lastChannelId = null
         if (active) {
@@ -107,15 +148,36 @@ class LiveController(
     }
 
     private fun playCurrentLine() {
-        val url = session.currentLineUrl
-        if (url == null) {
-            return
-        }
+        val url = session.currentLineUrl ?: return
         if (!allowPlay()) {
             deferForRateLimit()
             return
         }
-        player.play(url)
+        if (!playWebLine(url)) {
+            player.play(url)
+        }
+    }
+
+    /** webview:// 线路交给 WebView，返回 true 表示已接管；否则走 ExoPlayer。 */
+    private fun playWebLine(url: String): Boolean {
+        if (!url.startsWith(WEBVIEW_PREFIX)) {
+            stopWeb()
+            return false
+        }
+        player.stop()
+        active = true
+        webUrl = url
+        webStartedAtMs = now()
+        webPlaying = true
+        handler.removeCallbacks(webTicker)
+        handler.post(webTicker)
+        return true
+    }
+
+    private fun stopWeb() {
+        webUrl = null
+        webPlaying = false
+        handler.removeCallbacks(webTicker)
     }
 
     /**
@@ -179,5 +241,7 @@ class LiveController(
         private const val MIN_RETRY_MS = 1_000L
         private const val WINDOW_MS = 60_000L
         private const val MAX_PLAYS_PER_MINUTE = 8
+        private const val WEB_TICK_MS = 1_000L
+        private const val WEBVIEW_PREFIX = "webview://"
     }
 }

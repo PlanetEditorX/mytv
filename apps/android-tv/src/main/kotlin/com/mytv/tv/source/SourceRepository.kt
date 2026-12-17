@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
  *
  * 多个远程源按标准频道名聚合线路并重建成「央视 / 卫视 / 其他」三组。
  */
+@Suppress("TooManyFunctions")
 class SourceRepository(
     private val context: Context,
 ) {
@@ -57,7 +58,9 @@ class SourceRepository(
      * 启动加载顺序：注册表启用的源 → 默认主源 → 默认备用源 → 内置应急源。
      * 每一组失败只告警并继续下一组，保证冷启动总有一路可用。
      */
-    fun loadStartup(): List<Channel> {
+    fun loadStartup(): List<Channel> = withWebSources(context, loadStartupBase())
+
+    private fun loadStartupBase(): List<Channel> {
         val local = loadNodeSource(context) { url -> loadChannels(listOf(url)) }
         if (!local.isNullOrEmpty()) {
             Log.i(TAG, "node aggregated source used: ${local.size} channels")

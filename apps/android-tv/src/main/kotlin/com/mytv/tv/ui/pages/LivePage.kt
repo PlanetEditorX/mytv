@@ -53,6 +53,7 @@ import com.mytv.ui.theme.MyTvSpacing
 import kotlinx.coroutines.delay
 
 private const val EPG_REFRESH_MS = 30_000L
+private const val WEBVIEW_PREFIX = "webview://"
 private val PANEL_WIDTH_DP = 440.dp
 private const val PANEL_ALPHA = 0.9f
 private const val INFO_ALPHA = 0.72f
@@ -114,10 +115,15 @@ fun LivePage(
             .uiNode(id = "page.live", role = "PAGE", text = { "直播" }, focusable = false)
 
     Box(modifier = rootModifier) {
-        AndroidView(
-            factory = { context -> player.surfaceView(context) },
-            modifier = Modifier.fillMaxSize(),
-        )
+        val webUrl = state.lineUrl
+        if (webUrl != null && webUrl.startsWith(WEBVIEW_PREFIX)) {
+            WebLiveStage(url = webUrl, modifier = Modifier.fillMaxSize())
+        } else {
+            AndroidView(
+                factory = { context -> player.surfaceView(context) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         if (panelVisible) {
             ChannelPanel(
                 state = state,
