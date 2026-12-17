@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -71,6 +72,13 @@ import kotlin.concurrent.thread
 
 private const val MS_PER_SECOND = 1_000L
 private const val SEEK_STEP_MS = 30_000L
+private const val POSTER_HASH_MASK = 0x7FFFFFFF
+private const val POSTER_HUE_SPAN = 360
+private const val POSTER_HUE_SHIFT = 36f
+private const val POSTER_SAT_TOP = 0.48f
+private const val POSTER_SAT_BOTTOM = 0.62f
+private const val POSTER_VAL_TOP = 0.72f
+private const val POSTER_VAL_BOTTOM = 0.32f
 private val PROGRESS_WIDTH_DP = 240.dp
 private val SEEK_HEIGHT_DP = 40.dp
 
@@ -774,6 +782,20 @@ fun VodPage(
                                 color = MyTvColors.primary,
                                 modifier = Modifier.padding(top = MyTvSpacing.sm),
                             )
+                            Text(
+                                text = "共 ${episodes.size} 集",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MyTvColors.onSurfaceMuted,
+                                modifier =
+                                    Modifier
+                                        .padding(top = MyTvSpacing.sm)
+                                        .uiNode(
+                                            id = "vod.episodes.count",
+                                            role = "TEXT",
+                                            text = { "共 ${episodes.size} 集" },
+                                            focusable = false,
+                                        ),
+                            )
                             if (episodePageCount > 1) {
                                 Text(
                                     text = "第 ${episodePage + 1}/$episodePageCount 页",
@@ -808,6 +830,7 @@ fun VodPage(
                             items(pageEpisodes) { index ->
                                 EpisodeChip(
                                     index = index,
+                                    playing = index == playingEpisode,
                                     focusRequester =
                                         if (index == pageEpisodes.firstOrNull()) firstEpisodeFocus else null,
                                     onFocusChanged = { episodeChipFocused = it },
@@ -1040,41 +1063,78 @@ private fun PosterCard(
         } else {
             Modifier
         }
+    val palette = posterPalette(item.key)
     val modifier =
         Modifier
-            .height(180.dp)
+            .height(228.dp)
             .clip(shape)
             .background(if (selected) MyTvColors.surfaceElevated else MyTvColors.surface)
             .then(ring)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onSelect)
-            .padding(MyTvSpacing.md)
             .uiNode(
                 id = "vod.item.${item.sources.firstOrNull()?.itemId ?: item.key}",
                 role = "LIST_ITEM",
                 text = { item.title },
                 focused = focused,
             )
-    Box(modifier = modifier, contentAlignment = Alignment.BottomStart) {
-        Column {
+    Column(modifier = modifier) {
+        // 渐变海报占位：mock cover 均为不可达地址，改用按 key 稳定配色 + 标题首字模拟海报，
+        // 真机必可见且无新增图片依赖；插件若后续提供可达 cover 可在此替换为 AsyncImage。
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .background(Brush.verticalGradient(listOf(palette.first, palette.second))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = item.title.take(1),
+                style = MaterialTheme.typography.displayMedium,
+                color = Color.White,
+            )
+        }
+        Column(modifier = Modifier.padding(MyTvSpacing.md)) {
             Text(
                 text = item.title,
                 style = MaterialTheme.typography.titleMedium,
                 color = MyTvColors.onSurface,
+                maxLines = 1,
             )
             Text(
-                text = item.sources.joinToString(" / ") { it.pluginName },
+                text = posterMetaLine(item),
                 style = MaterialTheme.typography.labelSmall,
                 color = MyTvColors.onSurfaceMuted,
+                maxLines = 1,
             )
         }
     }
+}
+
+/** 按标题 key 生成稳定的海报渐变色（同 key 每次启动颜色一致），色相分散、饱和度柔和。 */
+private fun posterPalette(key: String): Pair<Color, Color> {
+    val hash = key.hashCode() and POSTER_HASH_MASK
+    val hue = (hash % POSTER_HUE_SPAN).toFloat()
+    val top = Color.hsv(hue, POSTER_SAT_TOP, POSTER_VAL_TOP)
+    val bottom = Color.hsv((hue + POSTER_HUE_SHIFT) % POSTER_HUE_SPAN, POSTER_SAT_BOTTOM, POSTER_VAL_BOTTOM)
+    return top to bottom
+}
+
+/** 海报卡副标题：年份 · 评分 · N 个来源（只展示已有数据）。 */
+private fun posterMetaLine(item: VodItem): String {
+    val parts = mutableListOf<String>()
+    item.year?.let { parts.add("$it") }
+    item.rating?.let { if (it > 0) parts.add("★ $it") }
+    parts.add("${item.sources.size} 个来源")
+    return parts.joinToString(" · ")
 }
 
 @Composable
 private fun EpisodeChip(
     index: Int,
     onClick: () -> Unit,
+    playing: Boolean = false,
     focusRequester: FocusRequester? = null,
     onFocusChanged: (Boolean) -> Unit = {},
 ) {
@@ -1083,6 +1143,8 @@ private fun EpisodeChip(
     val ring =
         if (focused) {
             Modifier.border(MyTvFocus.ringWidth, MyTvColors.focusRing, shape)
+        } else if (playing) {
+            Modifier.border(MyTvFocus.ringWidth, MyTvColors.primary, shape)
         } else {
             Modifier
         }
@@ -1091,7 +1153,7 @@ private fun EpisodeChip(
             .width(88.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .clip(shape)
-            .background(MyTvColors.surface)
+            .background(if (playing) MyTvColors.primary.copy(alpha = 0.22f) else MyTvColors.surface)
             .then(ring)
             .onFocusChanged {
                 focused = it.isFocused
@@ -1099,11 +1161,16 @@ private fun EpisodeChip(
             }
             .clickable(onClick = onClick)
             .padding(vertical = MyTvSpacing.sm)
-            .uiNode(id = "vod.episode.$index", role = "BUTTON", text = { "第 $index 集" }, focused = focused)
+            .uiNode(
+                id = "vod.episode.$index",
+                role = "BUTTON",
+                text = { if (playing) "第 $index 集 · 正在播放" else "第 $index 集" },
+                focused = focused,
+            )
     Text(
-        text = "第 $index 集",
+        text = if (playing) "▶ $index" else "第 $index 集",
         style = MaterialTheme.typography.labelMedium,
-        color = MyTvColors.onSurface,
+        color = if (playing) MyTvColors.primary else MyTvColors.onSurface,
         modifier = modifier,
     )
 }
