@@ -21,3 +21,4 @@ dist/
 signing.properties
 plugin-signing*.pem
 *.tvp
+!market/packages/*.tvp
