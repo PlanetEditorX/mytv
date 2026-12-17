@@ -137,6 +137,16 @@ object VodSearchService {
         return parseHits(raw, plugin)
     }
 
+    /** 跨插件推荐：并行取所有内容插件的推荐，按「标题+年份」合并，同一部剧保留多个来源（线路）。 */
+    fun recommendAll(): List<VodItem> {
+        val plugins = contentPlugins()
+        if (plugins.isEmpty()) {
+            return emptyList()
+        }
+        val results = parallel(plugins) { plugin -> recommend(plugin) }
+        return merge(results.flatten())
+    }
+
     private fun combine(results: List<VodSearchResult>): VodSearchResult =
         VodSearchResult(
             hits = results.flatMap { it.hits },
@@ -355,16 +365,16 @@ object VodSearchService {
         }
     }
 
-    private fun parallel(
+    private fun <T> parallel(
         plugins: List<InstalledPlugin>,
-        block: (InstalledPlugin) -> VodSearchResult,
-    ): List<VodSearchResult> {
+        block: (InstalledPlugin) -> T,
+    ): List<T> {
         if (plugins.isEmpty()) {
             return emptyList()
         }
         val pool = Executors.newFixedThreadPool(minOf(plugins.size, MAX_PARALLEL))
         return try {
-            val futures = plugins.map { plugin -> pool.submit<VodSearchResult> { block(plugin) } }
+            val futures = plugins.map { plugin -> pool.submit<T> { block(plugin) } }
             futures.mapNotNull { future ->
                 runCatching { future.get(CALL_TIMEOUT_SEC, TimeUnit.SECONDS) }.getOrNull()
             }

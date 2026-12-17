@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import com.mytv.core.plugins.InstalledPlugin
 import com.mytv.platform.player.ExoLivePlayer
 import com.mytv.tv.plugin.PluginHost
 import com.mytv.tv.ui.AiKeyboardHost
@@ -95,7 +94,7 @@ fun VodPage(
 ) {
     val revision = PluginHost.revision
     val enabledPlugins = remember(revision) { PluginHost.list().filter { it.enabled } }
-    val defaultPlugin = remember(revision) { pickDefaultPlugin(enabledPlugins) }
+    val contentPlugins = remember(revision) { VodSearchService.contentPlugins() }
 
     var keyword by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<VodItem>>(emptyList()) }
@@ -388,20 +387,25 @@ fun VodPage(
         }
     }
 
-    LaunchedEffect(defaultPlugin?.id) {
-        val plugin = defaultPlugin
-        if (plugin == null) {
+    val recommendPluginKey = remember(contentPlugins) { contentPlugins.joinToString(",") { it.id } }
+    LaunchedEffect(recommendPluginKey) {
+        if (contentPlugins.isEmpty()) {
             status = "没有已启用的内容插件"
             return@LaunchedEffect
         }
         status = "加载推荐…"
         thread(name = "vod-recommend") {
-            val hits = VodSearchService.recommend(plugin)
-            items = VodSearchService.merge(hits)
+            val merged = VodSearchService.recommendAll()
+            items = merged
             searchHits = emptyList()
             searchHasMore = false
             searchPage = 1
-            status = if (items.isEmpty()) "没有内容" else "共 ${items.size} 部"
+            status =
+                if (merged.isEmpty()) {
+                    "没有内容"
+                } else {
+                    "共 ${merged.size} 部 · ${contentPlugins.size} 个插件混排"
+                }
         }
     }
 
@@ -496,7 +500,12 @@ fun VodPage(
             )
         }
         Text(
-            text = "插件：${defaultPlugin?.name ?: "无"} · $status",
+            text =
+                if (contentPlugins.isEmpty()) {
+                    "插件：无 · $status"
+                } else {
+                    "插件：${contentPlugins.joinToString("/") { it.name }} · $status"
+                },
             style = MaterialTheme.typography.labelMedium,
             color = MyTvColors.onSurfaceMuted,
             modifier =
@@ -1248,11 +1257,6 @@ internal fun formatMs(ms: Long): String {
     val seconds = totalSeconds % SECONDS_PER_MINUTE
     return "$minutes:" + seconds.toString().padStart(2, '0')
 }
-
-private fun pickDefaultPlugin(plugins: List<InstalledPlugin>): InstalledPlugin? =
-    plugins.firstOrNull { it.id.contains("demodb") }
-        ?: plugins.firstOrNull { it.id.contains("tvbox") }
-        ?: plugins.firstOrNull()
 
 private fun loadHistory(prefs: android.content.SharedPreferences): List<String> =
     prefs
