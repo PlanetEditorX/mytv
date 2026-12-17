@@ -6,11 +6,11 @@
 
 | capability | 说明 |
 |---|---|
-| recommend | 返回 6 部作品（movie/series/anime） |
+| recommend | 返回 7 部作品（movie/series/anime） |
 | search | 按标题子串匹配 |
 | detail | 单部详情 |
-| episodes | 按剧集数生成列表（1~24 集） |
-| play | 返回 `https://example.com/vod/<id>/<ep>.m3u8` 并写入 ctx.cache |
+| episodes | 按剧集数生成列表（1~130 集；`s3` 长剧用于选集分页验证） |
+| play | 返回 Apple bipbop 示例 HLS 地址，并写入 ctx.cache |
 
 ## 打包与安装
 

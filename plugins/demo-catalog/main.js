@@ -3,6 +3,7 @@ const CATALOG = [
     { id: "m2", title: "海边旧事", year: 2023, kind: "movie", summary: "小城的夏天，和一台不肯坏的收音机。", episodes: 1 },
     { id: "s1", title: "夜航船", year: 2025, kind: "series", summary: "十二集的悬疑剧，每集一个乘客。", episodes: 12 },
     { id: "s2", title: "巷口面馆", year: 2022, kind: "series", summary: "一间面馆，三种人生。", episodes: 24 },
+    { id: "s3", title: "长夜将明", year: 2026, kind: "series", summary: "一百三十集的长篇悬疑剧，用于验证选集分页。", episodes: 130 },
     { id: "a1", title: "风与纸鸢", year: 2024, kind: "anime", summary: "少年与风筝的夏天。", episodes: 10 },
     { id: "a2", title: "星尘列车", year: 2025, kind: "anime", summary: "开往银河尽头的夜车。", episodes: 13 },
 ];

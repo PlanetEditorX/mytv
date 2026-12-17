@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -132,6 +133,20 @@ fun VodPage(
     LaunchedEffect(selectedKey, activeLine) {
         episodePage = 0
     }
+
+    // 自动连播/续播跨页时，选集区跟随到当前播放集所在页；仅浏览翻页不触发（keys 未变）
+    LaunchedEffect(playingEpisode, episodes) {
+        val index = episodes.indexOf(playingEpisode)
+        if (index >= 0) {
+            val target = (index / EPISODE_PAGE_SIZE).coerceAtMost(episodePageCount - 1)
+            if (target != episodePage) {
+                episodePage = target
+            }
+        }
+    }
+
+    // 每页独立滚动状态：翻页后回到该页第 1 集，而不是沿用上一页的横向偏移
+    val episodeListState = remember(selectedKey, activeLine, episodePage) { LazyListState() }
 
     val postPlay: (String, String, String, String, String, Int, Long?) -> Unit =
         { url, title, key, pluginId, itemId, line, startAt ->
@@ -763,7 +778,10 @@ fun VodPage(
                                 )
                             }
                         }
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm)) {
+                        LazyRow(
+                            state = episodeListState,
+                            horizontalArrangement = Arrangement.spacedBy(MyTvSpacing.sm),
+                        ) {
                             items(pageEpisodes) { index ->
                                 EpisodeChip(
                                     index = index,

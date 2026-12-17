@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797475211839,
+  "generatedAt": 1797476710296,
   "plugins": [
     {
       "id": "com.mytv.demodb",
       "name": "演示片库",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "description": "内置静态片库，用于影视页 P3 联调（不访问网络）",
-      "download": "packages/com.mytv.demodb-0.1.0.tvp",
-      "sha256": "a46ad51849f0e49555476e3c330b75b7c8c08c2432e430beb47d3025be6fad7b",
-      "size": 4379,
-      "contentHash": "a0517f48e6c9c8206dc9ff35335b309dac94988c7145dcfa4db1778f7954285a"
+      "download": "packages/com.mytv.demodb-0.2.0.tvp",
+      "sha256": "d2d8878a664f4f7da553f2709cbabc0ef57ab90491515186e15624ac07abcd27",
+      "size": 4570,
+      "contentHash": "d3d816278b60e1fc10c1b130c59325f3f35a49d22fa518344d45d28bfb43d8ed"
     },
     {
       "id": "com.mytv.douban",
@@ -53,5 +53,5 @@
       "contentHash": "a6d881908b21739f5c88445e9294531f88d536d6cc66b2adae7844cb4efa9fd5"
     }
   ],
-  "signature": "ed25519:ahivXKruqnaA91JthgzfJJC9cYStIKCKuEaEC5AqX4Ib7b0iCdM3jknZLoXHUtPtxtq3vxR/MV6VHa0PE3+NAw=="
+  "signature": "ed25519:Y64HP4GmoT+gA3bpi/OPG9JYmEaNerWvzvnhq4wtzyGZBuI0sSDNFC0ZYqbTWdXN4rgmS0+NURHYoPUUEmt2AA=="
 }
