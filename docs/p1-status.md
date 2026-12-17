@@ -19,7 +19,7 @@
 | 诊断包（zip + sha256 + 脱敏） | ✅ | 3.5KB / 7 文件 |
 | AI Bridge（HTTP + MCP + 管理网页） | ✅ | 9 端点 + 管理页 `/admin` |
 | 断流恢复（保留控制通道） | ✅ | stream-cut：4.3s 检测 / 2.4s 恢复 / 0.05 事件/秒 |
-| 长时间 soak（2h） | 未跑满 | `tools/soak` 已就绪；当前仅跑 3 分钟冒烟 |
+| 长时间 soak（2h） | ✅ | 2026-12-17：717/717 采样 STABLE、stableRatio 1.0、0 fetch 失败、0 position 回退、12 事件、1 次 watchdog |
 
 ## 二、SLO 实测（真机）
 
@@ -59,7 +59,8 @@ MYTV_BRIDGE_URL=http://192.168.1.11:8686 MYTV_BRIDGE_TOKEN=<token> node tools/ai
 1. **EPG 依赖外部源**：远程 XMLTV（`setEpg`）优先，缓存离线可用；未覆盖的频道仍用 `EpgDemo` 占位兜底。
 2. **内置频道可用性取决于在线清单**：启动时拉取 4 个公开 IPTV 清单，源失效会自动回退镜像/缓存/快照，但不能保证每个台都有可用线路。
 3. **节目单只支持昨天/今天/明天**，更远日期需要后续扩展。
-4. **2h soak 未跑满**：`tools/soak/run.mjs` 已就绪并跑过 3 分钟（18/18 STABLE、0.022 事件/秒），长时段需要单独排期。
+4. **2h soak 已通过（2026-12-17）**：`tools/soak/run.mjs --minutes 120 --channel CCTV13` → 717/717 STABLE，
+   中途真实源自动 hop 一次（CCTV13→CGTN，1 次 watchdog），全程 Bridge 可达、无 position 回退。
 5. **release 签名已接入但未配置正式 keystore**：`signing.properties` / CI secrets 就绪后即可产出签名包（见 `docs/release.md`）。
 
 ## 六、工具
