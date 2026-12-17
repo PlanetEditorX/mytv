@@ -28,6 +28,7 @@ import com.mytvnode.node.NodePort
 import com.mytvnode.node.NodeRuntime
 import com.mytvnode.node.NodeServerService
 import com.mytvnode.node.NodeStatus
+import com.mytvnode.node.NodeUpdater
 import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
@@ -133,11 +134,23 @@ class MainActivity : ComponentActivity() {
                 if (info != null && ready) {
                     Log.i(EVENT_TAG, "node ready on port ${info.port}")
                     runOnUiThread { loadChannelsAsync() }
+                    checkNodeUpdate()
                     return@thread
                 }
                 Thread.sleep(NODE_READY_POLL_MS)
             }
             Log.w(EVENT_TAG, "node not ready in ${NODE_READY_POLLS * NODE_READY_POLL_MS / MS_PER_SECOND}s")
+        }
+    }
+
+    /** 每天最多一次：拉 market 清单，把聚合服务 JS 热更到最新 tag；升级后重新等就绪。 */
+    private fun checkNodeUpdate() {
+        thread(name = "node-auto-update") {
+            val result = NodeUpdater.autoUpdate(this)
+            Log.i(EVENT_TAG, "node update: ${result.tag} ${result.message}")
+            if (result.updated) {
+                watchNodeReady()
+            }
         }
     }
 

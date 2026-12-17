@@ -38,6 +38,17 @@ bash scripts/fetch-deps.sh --tag v5.14.0
 - 日志 tag：`Node*`、`IPTV-Node`；Node 崩溃会指数退避重启（最长 60s）。- `interface.m3u` 未生成时接口返回「获取失败」，属正常构建中状态。
 - 首轮构建完成后 `interface.txt` 出现即视为可订阅；`hasPlaylist` 以它为准。
 
+## 热更新（不重装 APK）
+
+- 打包：构建机上 `bash tools/node-project/publish.sh` → `market/node-project-<tag>.zip`（排除 node_modules）
+  + `market/node-project.json`（tag/version/depsHash/sha256/size/url），提交到 main。
+- App：启动且服务就绪后 `NodeUpdater.autoUpdate()` 每天检查一次；`autoUpdate(force=true)` 可手动触发
+  （AI Bridge 动作 `nodeUpdate`）。
+- 流程：下载 zip → 校验 sha256/size → 解包到 staging → 依赖签名（`dependencies`+`optionalDependencies`）
+  必须与已装一致 → 覆盖 `filesDir/node-project`（保留 node_modules/tmp）→ 重启 `:node` → 重新等就绪并重载频道。
+- 依赖变化（`depsHash` 不同）时拒绝热更，提示需重装 APK（设备没有 npm）。
+- 更新包里的 JS 已带 Android 兼容补丁（`\p{...}` 改写、`bootstrap.mjs`），无需设备端再打补丁。
+
 ## 安装包与许可证
 
 - APK 增加约 90MB（armeabi-v7a `libnode.so` 58MB + 聚合项目 32MB）；`jniLibs.useLegacyPackaging = true`。

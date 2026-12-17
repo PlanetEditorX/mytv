@@ -24,6 +24,7 @@ import com.mytv.tv.plugin.PluginRuntime
 import com.mytv.tv.source.SourceRepository
 import com.mytv.tv.ui.UiRegistry
 import com.mytv.tv.vod.VodController
+import com.mytvnode.node.NodeUpdater
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -218,6 +219,7 @@ class BridgeController(
             "rollbackPlugin" -> marketActions.rollback(args, startedAt)
             "setEpg" -> doSetEpg(args, startedAt)
             "resetEpg" -> doResetEpg(startedAt)
+            "nodeUpdate" -> doNodeUpdate(startedAt)
             "evalJs" -> doEvalJs(args)
             "runPlugin" -> doRunPlugin(args, startedAt)
             "vodSeek" -> vodActions.seek(args, startedAt)
@@ -397,6 +399,13 @@ class BridgeController(
     private fun doResetEpg(startedAt: Long): BridgeResponse {
         EpgHost.clear()
         return actionOk(startedAt, true)
+    }
+
+    /** 强制检查并热更聚合服务项目（market/node-project.json）。 */
+    private fun doNodeUpdate(startedAt: Long): BridgeResponse {
+        val result = NodeUpdater.autoUpdate(activity, force = true)
+        Log.i(TAG, "node update: ${result.tag} ${result.message}")
+        return actionOk(startedAt, result.updated)
     }
 
     private fun doInstallPlugin(
@@ -746,6 +755,7 @@ private val WRITE_ACTIONS =
         "setChannelScope",
         "setEpg",
         "resetEpg",
+        "nodeUpdate",
         "aiKeyboard",
         "text",
     )
