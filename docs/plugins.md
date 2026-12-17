@@ -105,7 +105,38 @@ douban 0.2.0 `/search?q=matrix` 返回 3 条（仅 ASCII 关键词经 AI Bridge 
 索引下载地址 404 时显示 `安装失败：E_OFFLINE HTTP 404`；修正后安装 douban 0.1.0 →
 `已安装 com.mytv.douban v0.1.0`，`state.plugins` 版本同步变化。
 
+## 插件市场：GitHub 静态托管（market/）
+
+不依赖独立服务器：仓库 `main` 分支的 `market/` 就是市场本体（`index.json` + `packages/<id>-<version>.tvp`），
+客户端直接从 GitHub 拉取。`index.json` 的 `download` 是相对索引地址的 `packages/...`，换镜像无需改索引。
+
+| 索引地址 | 实测（2026-12-17，TV 192.168.1.11） |
+|---|---|
+| `https://raw.githubusercontent.com/PlanetEditorX/mytv/main/market/index.json` | 插件页加载 → `已加载 5 个插件条目（验签通过）`；主地址，push 后即生效 |
+| `https://cdn.jsdelivr.net/gh/PlanetEditorX/mytv@main/market/index.json` | 同一索引加载成功（`marketIndex` 778ms）；备用镜像，`@main` 有 CDN 缓存（刚 push 的文件可能短暂 404/旧版，可用 GET `https://purge.jsdelivr.net/gh/PlanetEditorX/mytv@main/market/...` 刷新，或用 commit 固定 `@<sha>`） |
+| `https://planeteditorx.github.io/mytv/market/index.json` | 未启用 Pages（404）；需要时在仓库 Pages 设置启用 main 分支 `/market` 目录 |
+
+构建/发布工具 `tools/market`（零依赖 Node 18+，详见 `tools/market/README.md`）：
+
+- 190 上 `bash tools/market/publish.sh`：`plugin-cli pack` 重打包全部 `plugins/*`（签名私钥 `/root/.mytv/plugin-signing.pem`）→
+  `tools/market/build.mjs` 逐包校验 zip / manifest（schema 规则）/ contentHash / Ed25519 签名，并确认签名公钥在 App 信任根
+  `apps/android-tv/src/main/assets/trusted-plugins.json` 内（不在则 `E_KEY_UNTRUSTED` 拒绝构建）→ 每个 id 只收录最高版本 →
+  生成签名 `index.json` + `packages/`（先写临时目录再原子替换）；
+- 同 id 同版本且 `contentHash` 未变时沿用已有包字节与索引（重复 publish 不抖动 `sha256`/`generatedAt`，实测两次 publish 第二次「复用已有索引」）；
+- 本地把 `market/` 拉回 `git add market && git commit && git push origin main` 即完成发布；
+  下架/回滚 = 移除对应插件（或回退版本号来源）后重建，旧版本不在索引里客户端就不会再装到；
+- `.gitignore` 已用 `!market/packages/*.tvp` 放行市场包（其余 `*.tvp` 仍忽略）；
+- 测试：`cd tools/market && npm test`（6 个用例：签名索引/最高版本/幂等复用/信任根拒绝/非法包/CLI），CI `plugin-tools` job 已接入。
+
+真机实测（2026-12-17）：
+| 场景 | 结果 |
+|---|---|
+| 插件页输入 raw 索引地址并加载 | `已加载 5 个插件条目（验签通过）`（demodb 0.1.0 / douban 0.2.0 / netcheck 0.1.0 / sample 0.1.0 / tvbox 0.2.1），已装同版本显示「重装」 |
+| 卸载 `com.mytv.netcheck` 后市场按钮变「安装」，点击从 raw 下载并安装 | `已安装 com.mytv.netcheck v0.1.0`，`state.plugins` 恢复 `READY / enabled` |
+| jsDelivr 镜像索引（UI 与 `marketIndex` 桥接动作） | 5 条，验签通过 |
+| 索引地址持久化 | `mytv_plugin_market/indexUrl` 写入 raw 地址，重开页面自动加载 |
+
 ## 待办
 
-- 插件市场服务端（静态 index.json 已可用；缺审核/签名索引托管）
-- 市场 UI 支持回滚入口（当前回滚仍走 `rollbackPlugin` 动作）
+- 市场 UI 展示/选择历史版本（当前每 id 只收最高版本，降级需靠整包发布或本机 `rollbackPlugin`）
+- 发版流程接入市场刷新（如 tag 时由 CI 带签名 secrets 自动更新 `market/`；目前需在 190 手动执行 `publish.sh` 后提交）
