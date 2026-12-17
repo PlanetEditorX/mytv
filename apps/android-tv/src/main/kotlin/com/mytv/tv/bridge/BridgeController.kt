@@ -48,6 +48,9 @@ class BridgeController(
     private val prefs = activity.getSharedPreferences("mytv_bridge", Context.MODE_PRIVATE)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val json = Json { ignoreUnknownKeys = true }
+
+    /** 聚合服务热更完成后通知 App 重新加载频道（由 MainActivity 注入）。 */
+    var onNodeUpdated: (() -> Unit)? = null
     private val sourceCommands =
         SourceCommands(
             sourceRepository = sourceRepository,
@@ -405,6 +408,9 @@ class BridgeController(
     private fun doNodeUpdate(startedAt: Long): BridgeResponse {
         val result = NodeUpdater.autoUpdate(activity, force = true)
         Log.i(TAG, "node update: ${result.tag} ${result.message}")
+        if (result.updated) {
+            onMain { onNodeUpdated?.invoke() }
+        }
         return actionOk(startedAt, result.updated)
     }
 

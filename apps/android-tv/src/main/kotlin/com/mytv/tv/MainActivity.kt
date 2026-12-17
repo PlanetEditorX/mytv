@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
         registerNetworkCallback()
 
         bridge = BridgeController(this, session, controller, vodController, sourceRepository)
+        bridge.onNodeUpdated = { watchNodeReady() }
         bridge.start()
 
         // 影视播放中按返回键：先退回收视列表，而不是直接退出应用。
