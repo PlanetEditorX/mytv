@@ -22,3 +22,6 @@ signing.properties
 plugin-signing*.pem
 *.tvp
 !market/packages/*.tvp
+
+/third_party/
+__pycache__/

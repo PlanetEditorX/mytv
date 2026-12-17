@@ -24,6 +24,10 @@ import com.mytv.tv.ui.AppShell
 import com.mytv.tv.vod.VodController
 import com.mytv.ui.theme.MyTvColors
 import com.mytv.ui.theme.MyTvTheme
+import com.mytvnode.node.NodePort
+import com.mytvnode.node.NodeRuntime
+import com.mytvnode.node.NodeServerService
+import com.mytvnode.node.NodeStatus
 import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
@@ -48,6 +52,7 @@ class MainActivity : ComponentActivity() {
         sourceRepository = SourceRepository(this)
         PluginHost.init(this, log)
         EpgHost.init(this)
+        bootstrapNodeService()
         loadChannelsAsync()
 
         player =
@@ -98,6 +103,58 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    /**
+     * 内嵌 Node 聚合服务：首次启动解包源码并由 :node 进程拉起，产出
+     * `http://127.0.0.1:<port>/interface.m3u` 作为内置直播源。
+     */
+    private fun bootstrapNodeService() {
+        runCatching { NodeRuntime.attach(this) }
+            .onFailure { Log.w(EVENT_TAG, "node attach failed: ${it.message}") }
+        runCatching { NodeStatus.applyPort(NodePort.resolve(this, force = false)) }
+            .onFailure { Log.w(EVENT_TAG, "node port resolve failed: ${it.message}") }
+        if (NodeStatus.enabled(this)) {
+            NodeServerService.start(this)
+            watchNodeReady()
+        }
+    }
+
+    /** 服务首次要抓源/合并，就绪且接口可访问后自动用本地聚合清单刷新一次频道。 */
+    private fun watchNodeReady() {
+        thread(name = "node-ready-watch") {
+            repeat(NODE_READY_POLLS) {
+                val info = NodeRuntime.read(this)
+                val ready =
+                    info != null &&
+                        info.state == NodeStatus.State.RUNNING.name &&
+                        info.port > 0 &&
+                        NodeRuntime.hasPlaylist(this) &&
+                        isNodeReachable(info.port)
+                if (info != null && ready) {
+                    Log.i(EVENT_TAG, "node ready on port ${info.port}")
+                    runOnUiThread { loadChannelsAsync() }
+                    return@thread
+                }
+                Thread.sleep(NODE_READY_POLL_MS)
+            }
+            Log.w(EVENT_TAG, "node not ready in ${NODE_READY_POLLS * NODE_READY_POLL_MS / MS_PER_SECOND}s")
+        }
+    }
+
+    /** 聚合服务可能刚拉起、端口尚未 listen；用短超时探一次再决定是否重载频道。 */
+    private fun isNodeReachable(port: Int): Boolean =
+        runCatching {
+            val connection =
+                java.net.URL("http://127.0.0.1:$port/interface.m3u").openConnection()
+                    as java.net.HttpURLConnection
+            connection.connectTimeout = NODE_PROBE_TIMEOUT_MS
+            connection.readTimeout = NODE_PROBE_TIMEOUT_MS
+            try {
+                connection.responseCode == HTTP_OK
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrDefault(false)
 
     /** 频道解析放到后台，避免拖慢首帧；先渲染壳，列表到位后自动刷新。 */
     private fun loadChannelsAsync() {
@@ -246,5 +303,10 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EVENT_TAG: String = "MYTV_EVENT"
+        private const val NODE_READY_POLL_MS = 10_000L
+        private const val NODE_READY_POLLS = 120
+        private const val NODE_PROBE_TIMEOUT_MS = 2_000
+        private const val MS_PER_SECOND = 1_000L
+        private const val HTTP_OK = 200
     }
 }

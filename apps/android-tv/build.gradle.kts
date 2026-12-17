@@ -78,6 +78,7 @@ dependencies {
     implementation(project(":features:live"))
     implementation(project(":platform:player-android"))
     implementation(project(":ui:theme"))
+    implementation(project(":node-service"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

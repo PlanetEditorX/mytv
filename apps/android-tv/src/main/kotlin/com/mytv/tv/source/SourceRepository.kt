@@ -9,6 +9,8 @@ import com.mytv.core.model.Channel
 import com.mytv.core.playlist.AggregateChannelProcessor
 import com.mytv.core.playlist.ChannelAliasCatalog
 import com.mytv.core.playlist.PlaylistParser
+import com.mytvnode.node.NodeRuntime
+import com.mytvnode.node.NodeStatus
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -56,6 +58,11 @@ class SourceRepository(
      * 每一组失败只告警并继续下一组，保证冷启动总有一路可用。
      */
     fun loadStartup(): List<Channel> {
+        val local = loadNodeSource(context) { url -> loadChannels(listOf(url)) }
+        if (!local.isNullOrEmpty()) {
+            Log.i(TAG, "node aggregated source used: ${local.size} channels")
+            return local
+        }
         val configured =
             runCatching { loadConfigured() }
                 .onFailure { Log.w(TAG, "configured sources failed: ${it.message}") }
@@ -372,4 +379,25 @@ class SourceRepository(
         private const val HTTP_OK_MIN = 200
         private const val HTTP_OK_MAX = 299
     }
+}
+
+/**
+ * 内嵌聚合服务就绪且已产出清单时优先读取它的 M3U；否则返回 null 交回原有回退链。
+ * 由 [SourceRepository.loadStartup] 调用，把 HTTP 抓取动作注入进来避免循环依赖。
+ */
+private fun loadNodeSource(
+    context: Context,
+    load: (String) -> List<Channel>,
+): List<Channel>? {
+    return NodeRuntime
+        .read(context)
+        ?.takeIf {
+            it.state == NodeStatus.State.RUNNING.name &&
+                it.port > 0 &&
+                NodeRuntime.hasPlaylist(context)
+        }?.let { info ->
+            runCatching { load("http://127.0.0.1:${info.port}/interface.m3u") }
+                .onFailure { Log.w("MYTV_SOURCE", "node source failed: ${it.message}") }
+                .getOrNull()
+        }
 }

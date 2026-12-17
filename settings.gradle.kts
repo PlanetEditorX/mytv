@@ -32,5 +32,6 @@ include(
     ":features:plugins",
     ":platform:player-android",
     ":ui:theme",
+    ":node-service",
     ":apps:android-tv",
 )
