@@ -27,6 +27,49 @@ class LiveController(
     private var webUrl: String? = null
     private var webStartedAtMs = 0L
     private var webPlaying = false
+    private var webReady = false
+    private var webWidth: Int? = null
+    private var webHeight: Int? = null
+    private var webError: String? = null
+
+    /** WebView 内视频真正起播：拿到首帧与分辨率后状态机才进入 STABLE。 */
+    fun onWebReady(
+        width: Int,
+        height: Int,
+    ) {
+        handler.post {
+            webReady = true
+            webError = null
+            webWidth = width.takeIf { it > 0 }
+            webHeight = height.takeIf { it > 0 }
+        }
+    }
+
+    /** WebView 播放失败（页面 404/无 video/解码错误）：把错误交给监督器换线。 */
+    fun onWebError(message: String) {
+        handler.post { handleWebError(message) }
+    }
+
+    private fun handleWebError(message: String) {
+        if (webUrl == null || webError == message) {
+            return
+        }
+        webError = message
+        webReady = false
+        handle(
+            session.onFacts(
+                PlaybackFacts(
+                    positionMs = 0L,
+                    bufferedMs = 0L,
+                    isPlaying = false,
+                    lastError = message,
+                ),
+                now(),
+            ),
+        )
+        handler.removeCallbacks(webTicker)
+        webUrl = null
+    }
 
     /** webview:// 线路由 WebView 渲染，这里合成推进中的播放事实，让监督器进入 STABLE。 */
     private val webTicker =
@@ -35,15 +78,19 @@ class LiveController(
                 if (webUrl == null) {
                     return
                 }
-                val elapsed = (now() - webStartedAtMs).coerceAtLeast(0L)
+                val ready = webReady && webError == null
+                val elapsed = if (ready) (now() - webStartedAtMs).coerceAtLeast(0L) else 0L
                 handle(
                     session.onFacts(
                         PlaybackFacts(
                             positionMs = elapsed,
                             bufferedMs = elapsed,
-                            isPlaying = webPlaying,
-                            firstFrameAtMs = webStartedAtMs,
-                            frameAgeMs = 0L,
+                            isPlaying = webPlaying && ready,
+                            firstFrameAtMs = if (ready) webStartedAtMs else null,
+                            width = webWidth,
+                            height = webHeight,
+                            lastError = webError,
+                            frameAgeMs = if (ready) 0L else null,
                         ),
                         now(),
                     ),
@@ -169,6 +216,10 @@ class LiveController(
         webUrl = url
         webStartedAtMs = now()
         webPlaying = true
+        webReady = false
+        webWidth = null
+        webHeight = null
+        webError = null
         handler.removeCallbacks(webTicker)
         handler.post(webTicker)
         return true
@@ -177,6 +228,8 @@ class LiveController(
     private fun stopWeb() {
         webUrl = null
         webPlaying = false
+        webReady = false
+        webError = null
         handler.removeCallbacks(webTicker)
     }
 

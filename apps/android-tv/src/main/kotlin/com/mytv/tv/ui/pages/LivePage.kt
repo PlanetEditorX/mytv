@@ -117,7 +117,12 @@ fun LivePage(
     Box(modifier = rootModifier) {
         val webUrl = state.lineUrl
         if (webUrl != null && webUrl.startsWith(WEBVIEW_PREFIX)) {
-            WebLiveStage(url = webUrl, modifier = Modifier.fillMaxSize())
+            WebLiveStage(
+                url = webUrl,
+                onReady = controller::onWebReady,
+                onError = controller::onWebError,
+                modifier = Modifier.fillMaxSize(),
+            )
         } else {
             AndroidView(
                 factory = { context -> player.surfaceView(context) },

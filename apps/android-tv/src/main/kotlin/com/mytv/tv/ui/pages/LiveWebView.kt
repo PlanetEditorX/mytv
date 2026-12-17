@@ -3,6 +3,7 @@ package com.mytv.tv.ui.pages
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -29,6 +30,8 @@ private const val WEBVIEW_PREFIX = "webview://"
 @Composable
 internal fun WebLiveStage(
     url: String,
+    onReady: (Int, Int) -> Unit = { _, _ -> },
+    onError: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val pageUrl = remember(url) { url.removePrefix(WEBVIEW_PREFIX) }
@@ -42,6 +45,7 @@ internal fun WebLiveStage(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     )
+                addJavascriptInterface(WebBridge(onReady, onError), "Android")
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
@@ -111,7 +115,48 @@ private const val FULLSCREEN_JS = """
     var p = v.play && v.play();
     if (p && p.catch) p.catch(function() { v.muted = true; v.play && v.play(); });
   };
+  var reported = false;
+  var started = Date.now();
+  var check = function() {
+    if (reported) return;
+    var v = document.querySelector('video');
+    if (v) {
+      if (v.error) {
+        reported = true;
+        if (window.Android) Android.onError('video error ' + v.error.code);
+      } else if (v.readyState >= 2 && !v.paused && v.videoWidth > 0) {
+        reported = true;
+        if (window.Android) Android.onReady(v.videoWidth, v.videoHeight);
+      }
+    } else if (Date.now() - started > 12000 && document.querySelectorAll('iframe').length > 0) {
+      // 视频在跨域 iframe 里时主文档看不到 <video>：有 iframe 就按已起播处理，避免误判失败。
+      reported = true;
+      if (window.Android) Android.onReady(0, 0);
+    } else if (Date.now() - started > 15000) {
+      reported = true;
+      if (window.Android) Android.onError('no video element');
+    }
+  };
   play();
   setInterval(play, 2000);
+  setInterval(check, 1000);
 })();
 """
+
+private class WebBridge(
+    private val onReady: (Int, Int) -> Unit,
+    private val onError: (String) -> Unit,
+) {
+    @JavascriptInterface
+    fun onReady(
+        width: Int,
+        height: Int,
+    ) {
+        onReady.invoke(width, height)
+    }
+
+    @JavascriptInterface
+    fun onError(message: String) {
+        onError.invoke(message)
+    }
+}
